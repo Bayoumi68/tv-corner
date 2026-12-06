@@ -1,0 +1,73 @@
+package tv.corner.app;
+
+import android.content.Context;
+import java.util.ArrayList;
+import java.util.List;
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+public final class History {
+    private static final String PREF = "tvcorner";
+    private static final int LIMIT = 40;
+
+    private History() {}
+
+    public static void remember(Context context, String section, Channel channel, int positionMs) {
+        if (channel == null || channel.id.length() == 0) return;
+        try {
+            JSONArray next = new JSONArray();
+            JSONObject row = new JSONObject();
+            row.put("section", section);
+            row.put("id", channel.id);
+            row.put("name", channel.name);
+            row.put("group", channel.group);
+            row.put("url", channel.url);
+            row.put("icon", channel.icon);
+            row.put("number", channel.number);
+            row.put("position", Math.max(0, positionMs));
+            next.put(row);
+            JSONArray old = read(context);
+            for (int i = 0; i < old.length() && next.length() < LIMIT; i++) {
+                JSONObject item = old.optJSONObject(i);
+                if (item == null || channel.id.equals(item.optString("id"))) continue;
+                next.put(item);
+            }
+            context.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit().putString("history", next.toString()).apply();
+        } catch (Exception ignored) {
+        }
+    }
+
+    public static int position(Context context, String id) {
+        JSONArray rows = read(context);
+        for (int i = 0; i < rows.length(); i++) {
+            JSONObject item = rows.optJSONObject(i);
+            if (item != null && id.equals(item.optString("id"))) return item.optInt("position", 0);
+        }
+        return 0;
+    }
+
+    public static List<Channel> list(Context context, String section) {
+        List<Channel> out = new ArrayList<Channel>();
+        JSONArray rows = read(context);
+        for (int i = 0; i < rows.length(); i++) {
+            JSONObject item = rows.optJSONObject(i);
+            if (item == null || !section.equals(item.optString("section"))) continue;
+            out.add(new Channel(
+                    item.optString("id"),
+                    item.optString("name"),
+                    "Continue watching",
+                    item.optString("url"),
+                    item.optInt("number"),
+                    item.optString("icon")));
+        }
+        return out;
+    }
+
+    private static JSONArray read(Context context) {
+        try {
+            return new JSONArray(context.getSharedPreferences(PREF, Context.MODE_PRIVATE).getString("history", "[]"));
+        } catch (Exception error) {
+            return new JSONArray();
+        }
+    }
+}

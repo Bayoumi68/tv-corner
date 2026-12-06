@@ -1,0 +1,9 @@
+<resources>
+    <color name="bg">#07090d</color>
+    <color name="surface">#10151e</color>
+    <color name="cream">#f4f7fb</color>
+    <color name="muted">#8e98ab</color>
+    <color name="gold">#4da3ff</color>
+    <color name="ink">#07090d</color>
+    <color name="danger">#e07a6a</color>
+</resources>
