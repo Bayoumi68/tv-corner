@@ -9,6 +9,11 @@ public class Channel {
     public final int number;
 
     public final String icon;
+    public String plot = "";
+    public String cast = "";
+    public String date = "";
+    public String rating = "";
+    public boolean factsLoaded;
 
     public Channel(String id, String name, String group, String url, int number) {
         this(id, name, group, url, number, "");

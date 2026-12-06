@@ -10,8 +10,8 @@ android {
         applicationId "tv.corner.app"
         minSdk 19
         targetSdk 28
-        versionCode 14
-        versionName "2.3"
+        versionCode 23
+        versionName "3.2"
         multiDexEnabled true
     }
 

@@ -10,6 +10,8 @@ import android.view.KeyEvent;
 import android.view.SurfaceHolder;
 import android.view.SurfaceView;
 import android.view.View;
+import android.widget.LinearLayout;
+import android.widget.SeekBar;
 import android.widget.TextView;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -17,9 +19,18 @@ import java.util.List;
 import java.util.Map;
 
 public class PlayerActivity extends Activity implements SurfaceHolder.Callback {
+    private static final int SKIP = 10000;
+
     private MediaPlayer player;
     private SurfaceHolder holder;
     private TextView message;
+    private View controls;
+    private TextView titleView;
+    private TextView timeView;
+    private TextView pauseButton;
+    private SeekBar seek;
+    private int pendingSeek = -1;
+    private boolean scrubbing;
     private String channelName = "";
     private final List<String[]> tries = new ArrayList<String[]>();
     private int index;
@@ -30,11 +41,59 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback {
     private int resumeAt;
     private boolean started;
     private boolean ready;
+    private boolean paused;
+    private boolean fillFrame;
+    private int watchedMs;
+    private long watchStarted;
+    private String failReason = "Could not open this video";
+    private boolean timedOut;
+    private int nextSeconds;
+    private boolean listBuilt;
+    private View listPanel;
+    private View resumePanel;
+    private View nextCard;
+    private TextView nextLabel;
+    private TextView fitButton;
+    private final ArrayList<String> ids = new ArrayList<String>();
+    private final ArrayList<String> names = new ArrayList<String>();
+    private final ArrayList<String> urls = new ArrayList<String>();
+    private final ArrayList<String> icons = new ArrayList<String>();
+    private int playIndex;
     private final Handler handler = new Handler();
     private final Runnable giveUp = new Runnable() {
         @Override
         public void run() {
-            if (!ready) openNext();
+            if (!ready) {
+                timedOut = true;
+                openNext();
+            }
+        }
+    };
+    private final Runnable hideBar = new Runnable() {
+        @Override
+        public void run() {
+            if (controls != null && ready) controls.setVisibility(View.GONE);
+        }
+    };
+    private final Runnable applySeek = new Runnable() {
+        @Override
+        public void run() {
+            int target = pendingSeek;
+            pendingSeek = -1;
+            scrubbing = false;
+            if (target < 0 || player == null || !ready || channelId.startsWith("live:")) return;
+            try {
+                player.seekTo(target);
+            } catch (Exception ignored) {
+                note("Cannot move in this video");
+            }
+        }
+    };
+    private final Runnable clock = new Runnable() {
+        @Override
+        public void run() {
+            paintTime();
+            if (controls.getVisibility() == View.VISIBLE) handler.postDelayed(this, 1000);
         }
     };
 
@@ -43,6 +102,53 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_player);
         message = findViewById(R.id.player_message);
+        controls = findViewById(R.id.player_controls);
+        titleView = findViewById(R.id.player_title);
+        timeView = findViewById(R.id.player_time);
+        pauseButton = findViewById(R.id.player_pause);
+        seek = findViewById(R.id.player_seek);
+        seek.setMax(1000);
+        seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override
+            public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
+                if (!fromUser) return;
+                int duration = durationMs();
+                if (duration <= 0) return;
+                scrubbing = true;
+                pendingSeek = (int) ((long) duration * progress / 1000L);
+                timeView.setText(clock(pendingSeek) + "  /  " + clock(duration));
+                handler.removeCallbacks(applySeek);
+                handler.postDelayed(applySeek, 220);
+                handler.removeCallbacks(hideBar);
+                handler.postDelayed(hideBar, 5000);
+            }
+
+            @Override
+            public void onStartTrackingTouch(SeekBar bar) {
+                scrubbing = true;
+            }
+
+            @Override
+            public void onStopTrackingTouch(SeekBar bar) {
+                handler.removeCallbacks(applySeek);
+                applySeek.run();
+            }
+        });
+        seek.setNextFocusDownId(R.id.player_pause);
+        findViewById(R.id.player_prev).setNextFocusUpId(R.id.player_seek);
+        findViewById(R.id.player_back).setNextFocusUpId(R.id.player_seek);
+        findViewById(R.id.player_pause).setNextFocusUpId(R.id.player_seek);
+        findViewById(R.id.player_restart).setNextFocusUpId(R.id.player_seek);
+        findViewById(R.id.player_fwd).setNextFocusUpId(R.id.player_seek);
+        findViewById(R.id.player_next).setNextFocusUpId(R.id.player_seek);
+        findViewById(R.id.player_list_open).setNextFocusUpId(R.id.player_seek);
+        findViewById(R.id.player_fit).setNextFocusUpId(R.id.player_seek);
+        listPanel = findViewById(R.id.player_list);
+        resumePanel = findViewById(R.id.player_resume);
+        nextCard = findViewById(R.id.player_nextcard);
+        nextLabel = findViewById(R.id.next_label);
+        fitButton = findViewById(R.id.player_fit);
+        readQueue();
         String url = getIntent().getStringExtra("url");
         String name = getIntent().getStringExtra("name");
         if (name != null) channelName = name;
@@ -53,24 +159,107 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback {
         String poster = getIntent().getStringExtra("icon");
         if (poster != null) icon = poster;
         resumeAt = getIntent().getIntExtra("position", 0);
+        titleView.setText(channelName);
+        wire(R.id.player_prev, new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                stepItem(-1);
+            }
+        });
+        wire(R.id.player_back, new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                seekBy(-SKIP);
+            }
+        });
+        wire(R.id.player_pause, new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                toggle();
+            }
+        });
+        wire(R.id.player_restart, new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                restart();
+            }
+        });
+        wire(R.id.player_fwd, new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                seekBy(SKIP);
+            }
+        });
+        wire(R.id.player_next, new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                stepItem(1);
+            }
+        });
+        wire(R.id.player_list_open, new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                showList();
+            }
+        });
+        wire(R.id.player_fit, new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                toggleFit();
+            }
+        });
+        wire(R.id.resume_continue, new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                chooseResume(true);
+            }
+        });
+        wire(R.id.resume_start, new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                chooseResume(false);
+            }
+        });
+        wire(R.id.next_play, new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                cancelNext();
+                stepItem(1);
+            }
+        });
+        wire(R.id.next_stay, new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                cancelNext();
+            }
+        });
         if (url == null || url.length() == 0) {
             message.setText("Missing stream");
             return;
         }
-        List<String> urls = new ArrayList<String>();
-        if (url.contains("/live/") && url.endsWith(".m3u8")) {
-            urls.add(url.substring(0, url.length() - 5) + ".ts");
-        }
-        urls.add(url);
-        for (String candidate : urls) {
-            for (String agent : Net.AGENTS) {
-                tries.add(new String[] { candidate, agent });
-            }
-        }
+        queueTries(url);
         SurfaceView video = findViewById(R.id.video);
         holder = video.getHolder();
         holder.addCallback(this);
         message.setText("Opening…");
+    }
+
+    private void readQueue() {
+        ArrayList<String> extraIds = getIntent().getStringArrayListExtra("ids");
+        ArrayList<String> extraNames = getIntent().getStringArrayListExtra("names");
+        ArrayList<String> extraUrls = getIntent().getStringArrayListExtra("urls");
+        ArrayList<String> extraIcons = getIntent().getStringArrayListExtra("icons");
+        if (extraIds == null || extraUrls == null || extraIds.size() != extraUrls.size()) return;
+        ids.addAll(extraIds);
+        urls.addAll(extraUrls);
+        if (extraNames != null) names.addAll(extraNames);
+        if (extraIcons != null) icons.addAll(extraIcons);
+        playIndex = getIntent().getIntExtra("index", 0);
+        if (playIndex < 0 || playIndex >= ids.size()) playIndex = 0;
+    }
+
+    private void wire(int id, View.OnClickListener listener) {
+        findViewById(id).setOnClickListener(listener);
     }
 
     @Override
@@ -91,15 +280,28 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback {
         if (player != null) player.setDisplay(null);
     }
 
+    private void queueTries(String url) {
+        tries.clear();
+        index = 0;
+        List<String> found = new ArrayList<String>();
+        if (url.contains("/live/") && url.endsWith(".m3u8")) found.add(url.substring(0, url.length() - 5) + ".ts");
+        found.add(url);
+        for (String candidate : found) {
+            for (String agent : Net.AGENTS) tries.add(new String[] { candidate, agent });
+        }
+    }
+
     private void openNext() {
         handler.removeCallbacks(giveUp);
         releasePlayer();
         ready = false;
+        paused = false;
         if (index >= tries.size()) {
-            message.setText(channelName.length() == 0 ? "Could not open this channel." : "Could not open " + channelName);
+            message.setText(timedOut ? "The server took too long to start the video" : failReason);
             message.setVisibility(View.VISIBLE);
             return;
         }
+        timedOut = false;
         final String[] attempt = tries.get(index);
         index += 1;
         message.setText("Opening…");
@@ -115,13 +317,45 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback {
                 playingUrl = attempt[0];
                 handler.removeCallbacks(giveUp);
                 message.setVisibility(View.GONE);
-                if (resumeAt > 8000 && !channelId.startsWith("live:")) mp.seekTo(resumeAt);
-                mp.start();
+                try {
+                    mp.setVideoScalingMode(fillFrame
+                            ? MediaPlayer.VIDEO_SCALING_MODE_SCALE_TO_FIT_WITH_CROPPING
+                            : MediaPlayer.VIDEO_SCALING_MODE_SCALE_TO_FIT);
+                } catch (Exception ignored) {
+                }
+                if (resumeAt > 20000 && !channelId.startsWith("live:")) {
+                    paused = true;
+                    paintPause();
+                    TextView label = findViewById(R.id.resume_label);
+                    label.setText("Continue from " + clock(resumeAt) + "?");
+                    resumePanel.setVisibility(View.VISIBLE);
+                    findViewById(R.id.resume_continue).requestFocus();
+                } else {
+                    resumeAt = 0;
+                    mp.start();
+                    markPlaying();
+                    paused = false;
+                    paintPause();
+                }
+                if (channelId.startsWith("live:")) loadGuide();
+            }
+        });
+        player.setOnCompletionListener(new MediaPlayer.OnCompletionListener() {
+            @Override
+            public void onCompletion(MediaPlayer mp) {
+                markPaused();
+                paused = true;
+                paintPause();
+                if (!channelId.startsWith("live:") && playIndex + 1 < ids.size()) offerNext();
             }
         });
         player.setOnErrorListener(new MediaPlayer.OnErrorListener() {
             @Override
             public boolean onError(MediaPlayer mp, int what, int extra) {
+                timedOut = false;
+                failReason = what == MediaPlayer.MEDIA_ERROR_UNSUPPORTED
+                        ? "This TV cannot play this video"
+                        : "The server did not send a playable stream";
                 handler.post(new Runnable() {
                     @Override
                     public void run() {
@@ -142,11 +376,230 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback {
         }
     }
 
+    private void restart() {
+        cancelNext();
+        resumeAt = 0;
+        if (!channelId.startsWith("live:") && player != null && ready) {
+            try {
+                player.seekTo(0);
+                player.start();
+                paused = false;
+                markPlaying();
+                paintPause();
+                paintTime();
+                showBar(R.id.player_restart);
+                return;
+            } catch (Exception ignored) {
+            }
+        }
+        String url = playingUrl;
+        if (url.length() == 0 && getIntent().getStringExtra("url") != null) url = getIntent().getStringExtra("url");
+        if (url.length() == 0) return;
+        queueTries(url);
+        openNext();
+        showBar(R.id.player_restart);
+    }
+
+    private void toggle() {
+        if (player == null || !ready) return;
+        try {
+            if (paused || !player.isPlaying()) {
+                player.start();
+                paused = false;
+                markPlaying();
+            } else {
+                player.pause();
+                paused = true;
+                markPaused();
+            }
+        } catch (Exception ignored) {
+            return;
+        }
+        paintPause();
+        showBar(R.id.player_pause);
+    }
+
+    private void seekBy(int delta) {
+        if (channelId.startsWith("live:")) {
+            note("Live");
+            return;
+        }
+        if (player == null || !ready) return;
+        try {
+            int duration = player.getDuration();
+            int target = player.getCurrentPosition() + delta;
+            if (target < 0) target = 0;
+            if (duration > 0 && target > duration - 1500) target = Math.max(0, duration - 1500);
+            player.seekTo(target);
+            note(clock(target) + (delta < 0 ? "  -10s" : "  +10s"));
+        } catch (Exception ignored) {
+            note("Cannot move in this video");
+        }
+        showBar(delta < 0 ? R.id.player_seek : R.id.player_seek);
+    }
+
+    private void stepItem(int delta) {
+        int next = playIndex + delta;
+        if (ids.isEmpty() || next < 0 || next >= ids.size()) {
+            note(delta < 0 ? "No previous episode" : "No next episode");
+            showBar(delta < 0 ? R.id.player_prev : R.id.player_next);
+            return;
+        }
+        remember();
+        playIndex = next;
+        channelId = ids.get(next);
+        channelName = next < names.size() ? names.get(next) : "";
+        icon = next < icons.size() ? icons.get(next) : "";
+        String url = urls.get(next);
+        if (channelId.startsWith("live:")) sectionKey = "live";
+        else if (channelId.startsWith("vod:")) sectionKey = "vod";
+        else sectionKey = "series";
+        titleView.setText(channelName);
+        resumeAt = 0;
+        queueTries(url);
+        listBuilt = false;
+        openNext();
+        showBar(delta < 0 ? R.id.player_prev : R.id.player_next);
+    }
+
+    private void showBar(int focusId) {
+        controls.setVisibility(View.VISIBLE);
+        titleView.setText(channelName);
+        paintPause();
+        paintTime();
+        handler.removeCallbacks(hideBar);
+        handler.removeCallbacks(clock);
+        handler.post(clock);
+        handler.postDelayed(hideBar, 5000);
+        View focus = findViewById(focusId);
+        if (focus != null) focus.requestFocus();
+    }
+
+    private void paintPause() {
+        pauseButton.setText(paused ? "Play" : "Pause");
+    }
+
+    private void paintTime() {
+        if (channelId.startsWith("live:")) {
+            seek.setVisibility(View.GONE);
+            String shown = timeView.getText() == null ? "" : timeView.getText().toString();
+            if (!shown.startsWith("Now") && !shown.startsWith("Next")) timeView.setText("Live");
+            return;
+        }
+        seek.setVisibility(View.VISIBLE);
+        int position = pendingSeek >= 0 ? pendingSeek : 0;
+        int duration = durationMs();
+        if (pendingSeek < 0) {
+            try {
+                if (player != null && ready) position = player.getCurrentPosition();
+            } catch (Exception ignored) {
+            }
+        }
+        timeView.setText(duration > 0 ? clock(position) + "  /  " + clock(duration) : clock(position));
+        if (!scrubbing && pendingSeek < 0 && duration > 0) {
+            int step = (int) Math.max(8L, Math.min(30L, 10000L * 1000L / duration));
+            seek.setKeyProgressIncrement(step);
+            seek.setProgress((int) Math.min(1000L, (long) position * 1000L / duration));
+        }
+    }
+
+    private int durationMs() {
+        try {
+            if (player != null && ready) return Math.max(0, player.getDuration());
+        } catch (Exception ignored) {
+        }
+        return 0;
+    }
+
+    private void note(String text) {
+        message.setText(text);
+        message.setVisibility(View.VISIBLE);
+        handler.postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                if (ready && !"Opening…".equals(String.valueOf(message.getText()))) message.setVisibility(View.GONE);
+            }
+        }, 1200);
+    }
+
+    private static String clock(int ms) {
+        int total = Math.max(0, ms / 1000);
+        int hour = total / 3600;
+        int minute = (total % 3600) / 60;
+        int second = total % 60;
+        if (hour > 0) return hour + ":" + pad(minute) + ":" + pad(second);
+        return minute + ":" + pad(second);
+    }
+
+    private static String pad(int value) {
+        return value < 10 ? "0" + value : String.valueOf(value);
+    }
+
     @Override
     public boolean onKeyDown(int keyCode, KeyEvent event) {
         if (keyCode == KeyEvent.KEYCODE_BACK) {
+            if (nextCard.getVisibility() == View.VISIBLE) {
+                cancelNext();
+                return true;
+            }
+            if (listPanel.getVisibility() == View.VISIBLE) {
+                listPanel.setVisibility(View.GONE);
+                return true;
+            }
+            if (resumePanel.getVisibility() == View.VISIBLE) {
+                finish();
+                return true;
+            }
+            if (controls.getVisibility() == View.VISIBLE) {
+                controls.setVisibility(View.GONE);
+                handler.removeCallbacks(hideBar);
+                return true;
+            }
             finish();
             return true;
+        }
+        boolean bar = controls.getVisibility() == View.VISIBLE;
+        if (listPanel.getVisibility() == View.VISIBLE && (keyCode == KeyEvent.KEYCODE_DPAD_LEFT || keyCode == KeyEvent.KEYCODE_DPAD_RIGHT)) {
+            return true;
+        }
+        if (!bar && (keyCode == KeyEvent.KEYCODE_MENU || keyCode == KeyEvent.KEYCODE_BOOKMARK)) {
+            showList();
+            return true;
+        }
+        if (!bar && (keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER || keyCode == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)) {
+            toggle();
+            return true;
+        }
+        if (!bar && (keyCode == KeyEvent.KEYCODE_DPAD_LEFT || keyCode == KeyEvent.KEYCODE_MEDIA_REWIND)) {
+            seekBy(-SKIP);
+            return true;
+        }
+        if (!bar && (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT || keyCode == KeyEvent.KEYCODE_MEDIA_FAST_FORWARD)) {
+            seekBy(SKIP);
+            return true;
+        }
+        if (!bar && keyCode == KeyEvent.KEYCODE_DPAD_UP) {
+            showBar(seek.getVisibility() == View.VISIBLE ? R.id.player_seek : R.id.player_prev);
+            return true;
+        }
+        if (!bar && keyCode == KeyEvent.KEYCODE_MEDIA_PREVIOUS) {
+            showBar(R.id.player_prev);
+            return true;
+        }
+        if (!bar && (keyCode == KeyEvent.KEYCODE_DPAD_DOWN || keyCode == KeyEvent.KEYCODE_MEDIA_NEXT)) {
+            showBar(R.id.player_next);
+            return true;
+        }
+        if (listPanel.getVisibility() == View.VISIBLE && (keyCode == KeyEvent.KEYCODE_DPAD_LEFT || keyCode == KeyEvent.KEYCODE_DPAD_RIGHT)) {
+            return true;
+        }
+        if (bar && (keyCode == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)) {
+            toggle();
+            return true;
+        }
+        if (bar) {
+            handler.removeCallbacks(hideBar);
+            handler.postDelayed(hideBar, 5000);
         }
         return super.onKeyDown(keyCode, event);
     }
@@ -154,27 +607,181 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback {
     @Override
     protected void onStop() {
         super.onStop();
-        if (player != null && player.isPlaying()) player.pause();
+        if (player != null && ready && !paused) {
+            try {
+                if (player.isPlaying()) player.pause();
+            } catch (Exception ignored) {
+            }
+            markPaused();
+        }
+    }
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        if (player != null && ready && !paused && resumePanel.getVisibility() != View.VISIBLE) {
+            try {
+                player.start();
+                markPlaying();
+            } catch (Exception ignored) {
+            }
+        }
     }
 
     @Override
     protected void onDestroy() {
         remember();
         handler.removeCallbacks(giveUp);
+        handler.removeCallbacks(hideBar);
+        handler.removeCallbacks(clock);
+        handler.removeCallbacks(nextTick);
         releasePlayer();
         super.onDestroy();
     }
 
     private void remember() {
+        markPaused();
         if (channelId.length() == 0) return;
-        int position = resumeAt;
+        int position = 0;
+        int duration = 0;
         try {
-            if (player != null && ready) position = player.getCurrentPosition();
+            if (player != null && ready) {
+                position = player.getCurrentPosition();
+                duration = player.getDuration();
+            }
         } catch (Exception ignored) {
         }
         String url = playingUrl;
         if (url.length() == 0 && getIntent().getStringExtra("url") != null) url = getIntent().getStringExtra("url");
-        History.remember(this, sectionKey, new Channel(channelId, channelName, "", url, 0, icon), position);
+        History.watched(this, sectionKey, new Channel(channelId, channelName, "", url, 0, icon), position, duration, watchedMs);
+    }
+
+    private void markPlaying() {
+        if (watchStarted == 0) watchStarted = android.os.SystemClock.elapsedRealtime();
+    }
+
+    private void markPaused() {
+        if (watchStarted == 0) return;
+        watchedMs += (int) (android.os.SystemClock.elapsedRealtime() - watchStarted);
+        watchStarted = 0;
+    }
+
+    private void chooseResume(boolean keep) {
+        resumePanel.setVisibility(View.GONE);
+        if (player == null) return;
+        try {
+            player.seekTo(keep ? resumeAt : 0);
+            player.start();
+        } catch (Exception ignored) {
+            return;
+        }
+        resumeAt = 0;
+        paused = false;
+        markPlaying();
+        paintPause();
+    }
+
+    private void toggleFit() {
+        fillFrame = !fillFrame;
+        fitButton.setText(fillFrame ? "Fit" : "Fill");
+        if (player != null && ready) {
+            try {
+                player.setVideoScalingMode(fillFrame
+                        ? MediaPlayer.VIDEO_SCALING_MODE_SCALE_TO_FIT_WITH_CROPPING
+                        : MediaPlayer.VIDEO_SCALING_MODE_SCALE_TO_FIT);
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
+    private void offerNext() {
+        nextSeconds = 8;
+        nextCard.setVisibility(View.VISIBLE);
+        paintNext();
+        findViewById(R.id.next_stay).requestFocus();
+        handler.removeCallbacks(nextTick);
+        handler.postDelayed(nextTick, 1000);
+    }
+
+    private void paintNext() {
+        String name = playIndex + 1 < names.size() ? names.get(playIndex + 1) : "the next episode";
+        nextLabel.setText("Next in " + nextSeconds + "s\n" + name);
+    }
+
+    private void cancelNext() {
+        handler.removeCallbacks(nextTick);
+        nextCard.setVisibility(View.GONE);
+    }
+
+    private final Runnable nextTick = new Runnable() {
+        @Override
+        public void run() {
+            nextSeconds -= 1;
+            if (nextSeconds <= 0) {
+                nextCard.setVisibility(View.GONE);
+                stepItem(1);
+                return;
+            }
+            paintNext();
+            handler.postDelayed(this, 1000);
+        }
+    };
+
+    private void showList() {
+        if (!listBuilt) buildList();
+        listPanel.setVisibility(View.VISIBLE);
+        controls.setVisibility(View.GONE);
+        handler.removeCallbacks(hideBar);
+    }
+
+    private void buildList() {
+        LinearLayout rows = findViewById(R.id.player_list_rows);
+        rows.removeAllViews();
+        String heading = channelId.startsWith("episode:") ? "Episodes" : channelId.startsWith("vod:") ? "Movies" : "Channels";
+        ((TextView) findViewById(R.id.player_list_title)).setText(heading);
+        View current = null;
+        for (int i = 0; i < ids.size(); i++) {
+            final int at = i;
+            TextView item = new TextView(PlayerActivity.this);
+            item.setText(i < names.size() ? names.get(i) : "Untitled");
+            item.setTextColor(i == playIndex ? 0xFFFFFFFF : 0xFFC5D0E0);
+            item.setTextSize(16);
+            item.setMinHeight(Math.round(48 * getResources().getDisplayMetrics().density));
+            item.setGravity(android.view.Gravity.CENTER_VERTICAL);
+            item.setPadding(18, 10, 18, 10);
+            item.setFocusable(true);
+            item.setClickable(true);
+            item.setBackgroundResource(R.drawable.row_bg);
+            item.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    listPanel.setVisibility(View.GONE);
+                    if (at != playIndex) stepItem(at - playIndex);
+                }
+            });
+            rows.addView(item);
+            if (i == playIndex) current = item;
+        }
+        listBuilt = true;
+        if (current != null) current.requestFocus();
+    }
+
+    private void loadGuide() {
+        final Store snapshot = Store.load(this);
+        final String id = channelId;
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                final String guide = Catalog.guide(snapshot, id);
+                if (guide.length() == 0) return;
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (id.equals(channelId)) timeView.setText(guide);
+                    }
+                });
+            }
+        }).start();
     }
 
     private void releasePlayer() {

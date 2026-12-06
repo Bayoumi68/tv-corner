@@ -35,6 +35,48 @@
                 android:textSize="16sp" />
 
             <Button
+                android:id="@+id/open_search"
+                android:layout_width="wrap_content"
+                android:layout_height="40dp"
+                android:layout_marginRight="6dp"
+                android:background="@drawable/row_bg"
+                android:minWidth="0dp"
+                android:paddingLeft="12dp"
+                android:paddingRight="12dp"
+                android:text="Search"
+                android:textAllCaps="false"
+                android:textColor="@color/cream"
+                android:textSize="15sp" />
+
+            <Button
+                android:id="@+id/sort_order"
+                android:layout_width="wrap_content"
+                android:layout_height="40dp"
+                android:layout_marginRight="6dp"
+                android:background="@drawable/row_bg"
+                android:minWidth="0dp"
+                android:paddingLeft="12dp"
+                android:paddingRight="12dp"
+                android:text="Order"
+                android:textAllCaps="false"
+                android:textColor="@color/cream"
+                android:textSize="15sp" />
+
+            <Button
+                android:id="@+id/clear_cache"
+                android:layout_width="wrap_content"
+                android:layout_height="40dp"
+                android:layout_marginRight="6dp"
+                android:background="@drawable/row_bg"
+                android:minWidth="0dp"
+                android:paddingLeft="12dp"
+                android:paddingRight="12dp"
+                android:text="Clear"
+                android:textAllCaps="false"
+                android:textColor="@color/cream"
+                android:textSize="15sp" />
+
+            <Button
                 android:id="@+id/refresh"
                 android:layout_width="wrap_content"
                 android:layout_height="40dp"
@@ -255,21 +297,42 @@
                     android:layout_height="wrap_content"
                     android:orientation="horizontal">
 
-                    <EditText
-                        android:id="@+id/search"
+                    <LinearLayout
+                        android:id="@+id/search_box"
                         android:layout_width="0dp"
                         android:layout_height="40dp"
                         android:layout_weight="1"
-                        android:background="@drawable/field_bg"
-                        android:hint="Search"
-                        android:imeOptions="flagNoExtractUi"
-                        android:inputType="none"
+                        android:background="@drawable/search_bg"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center_vertical"
                         android:paddingLeft="14dp"
-                        android:paddingRight="14dp"
-                        android:singleLine="true"
-                        android:textColor="@color/cream"
-                        android:textColorHint="@color/muted"
-                        android:textSize="18sp" />
+                        android:paddingRight="14dp">
+
+                        <EditText
+                            android:id="@+id/search"
+                            android:layout_width="wrap_content"
+                            android:layout_height="match_parent"
+                            android:background="@android:color/transparent"
+                            android:cursorVisible="false"
+                            android:focusable="false"
+                            android:focusableInTouchMode="false"
+                            android:hint="Search"
+                            android:imeOptions="flagNoExtractUi"
+                            android:inputType="none"
+                            android:singleLine="true"
+                            android:textColor="@color/cream"
+                            android:textColorHint="@color/muted"
+                            android:textSize="18sp" />
+
+                        <View
+                            android:id="@+id/search_caret"
+                            android:layout_width="2dp"
+                            android:layout_height="22dp"
+                            android:layout_marginLeft="2dp"
+                            android:background="#4da3ff"
+                            android:visibility="gone" />
+                    </LinearLayout>
 
                     <Button
                         android:id="@+id/search_scope"
@@ -348,6 +411,13 @@
                     android:layout_width="match_parent"
                     android:layout_height="120dp" />
 
+                <ImageView
+                    android:id="@+id/preview_poster"
+                    android:layout_width="match_parent"
+                    android:layout_height="150dp"
+                    android:scaleType="centerCrop"
+                    android:visibility="gone" />
+
                 <TextView
                     android:id="@+id/preview_name"
                     android:layout_width="match_parent"
@@ -356,6 +426,41 @@
                     android:paddingTop="8dp"
                     android:textColor="@color/cream"
                     android:textSize="15sp" />
+
+                <TextView
+                    android:id="@+id/preview_date"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:paddingTop="2dp"
+                    android:textColor="@color/muted"
+                    android:textSize="13sp"
+                    android:visibility="gone" />
+
+                <TextView
+                    android:id="@+id/preview_cast"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:paddingTop="4dp"
+                    android:textColor="@color/cream"
+                    android:textSize="13sp"
+                    android:visibility="gone" />
+
+                <ScrollView
+                    android:id="@+id/preview_story"
+                    android:layout_width="match_parent"
+                    android:layout_height="0dp"
+                    android:layout_weight="1"
+                    android:focusable="true">
+
+                    <TextView
+                        android:id="@+id/preview_plot"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:paddingTop="6dp"
+                        android:paddingBottom="8dp"
+                        android:textColor="@color/muted"
+                        android:textSize="14sp" />
+                </ScrollView>
 
                 <TextView
                     android:id="@+id/preview_full"

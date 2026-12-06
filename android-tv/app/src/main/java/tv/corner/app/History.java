@@ -1,6 +1,7 @@
 package tv.corner.app;
 
 import android.content.Context;
+import android.content.SharedPreferences;
 import java.util.ArrayList;
 import java.util.List;
 import org.json.JSONArray;
@@ -11,6 +12,57 @@ public final class History {
     private static final int LIMIT = 40;
 
     private History() {}
+
+    public static void watched(Context context, String section, Channel channel, int positionMs, int durationMs, int watchedMs) {
+        if (channel == null || channel.id.length() == 0 || watchedMs < 20000) return;
+        boolean live = channel.id.startsWith("live:");
+        boolean finished = !live && durationMs > 60000 && positionMs >= durationMs - 25000;
+        int kept = finished ? 0 : Math.max(0, positionMs);
+        saveLast(context, section, channel, kept);
+        if (finished) {
+            forget(context, channel.id);
+            return;
+        }
+        remember(context, section, channel, live ? 0 : kept);
+    }
+
+    public static void forget(Context context, String id) {
+        try {
+            JSONArray old = read(context);
+            JSONArray next = new JSONArray();
+            for (int i = 0; i < old.length(); i++) {
+                JSONObject item = old.optJSONObject(i);
+                if (item == null || id.equals(item.optString("id"))) continue;
+                next.put(item);
+            }
+            context.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit().putString("history", next.toString()).apply();
+        } catch (Exception ignored) {
+        }
+    }
+
+    public static Channel last(Context context) {
+        SharedPreferences prefs = context.getSharedPreferences(PREF, Context.MODE_PRIVATE);
+        String id = prefs.getString("last_id", "");
+        String url = prefs.getString("last_url", "");
+        if (id.length() == 0 || url.length() == 0) return null;
+        return new Channel(id, prefs.getString("last_name", ""), prefs.getString("last_group", ""), url, 0, prefs.getString("last_icon", ""));
+    }
+
+    public static int lastPosition(Context context) {
+        return context.getSharedPreferences(PREF, Context.MODE_PRIVATE).getInt("last_position", 0);
+    }
+
+    private static void saveLast(Context context, String section, Channel channel, int positionMs) {
+        context.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit()
+                .putString("last_id", channel.id)
+                .putString("last_name", channel.name)
+                .putString("last_group", channel.group)
+                .putString("last_url", channel.url)
+                .putString("last_icon", channel.icon)
+                .putString("last_section", section)
+                .putInt("last_position", Math.max(0, positionMs))
+                .apply();
+    }
 
     public static void remember(Context context, String section, Channel channel, int positionMs) {
         if (channel == null || channel.id.length() == 0) return;

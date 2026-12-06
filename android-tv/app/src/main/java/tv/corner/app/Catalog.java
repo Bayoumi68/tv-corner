@@ -18,6 +18,87 @@ import org.json.JSONObject;
 public final class Catalog {
     public static final int CAP = 5000;
 
+    public interface Progress {
+        void onProgress(long read, long total);
+    }
+
+    private static Progress progress;
+
+    public static void setProgress(Progress callback) {
+        progress = callback;
+    }
+
+    public static void clearCache(Context context) {
+        File[] files = context.getFilesDir().listFiles();
+        if (files == null) return;
+        for (int i = 0; i < files.length; i++) {
+            if (files[i].getName().startsWith("posters-")) files[i].delete();
+        }
+    }
+
+    public static String guide(Store store, String channelId) {
+        if (store == null || channelId == null || !channelId.startsWith("live:") || "m3u".equals(store.kind)) return "";
+        String cached = guides.get(channelId);
+        if (cached != null) return cached;
+        String numeric = channelId.substring("live:".length());
+        try {
+            String panel = serverBase(store.server);
+            HttpUrl url = HttpUrl.parse(panel + "/player_api.php");
+            if (url == null) return "";
+            url = url.newBuilder()
+                    .addQueryParameter("username", store.username)
+                    .addQueryParameter("password", store.password)
+                    .addQueryParameter("action", "get_short_epg")
+                    .addQueryParameter("stream_id", numeric)
+                    .addQueryParameter("limit", "2")
+                    .build();
+            String raw = get(url.toString()).trim();
+            JSONArray rows;
+            if (raw.startsWith("[")) rows = new JSONArray(raw);
+            else rows = new JSONObject(raw).optJSONArray("epg_listings");
+            String now = listing(rows, 0);
+            String next = listing(rows, 1);
+            String text = "";
+            if (now.length() > 0) text = "Now  " + now;
+            if (next.length() > 0) text = text.length() == 0 ? "Next  " + next : text + "\nNext  " + next;
+            if (text.length() == 0) text = "";
+            guides.put(channelId, text);
+            return text;
+        } catch (Exception error) {
+            guides.put(channelId, "");
+            return "";
+        }
+    }
+
+    private static final Map<String, String> guides = new HashMap<String, String>();
+
+    private static String listing(JSONArray rows, int index) {
+        if (rows == null || index >= rows.length()) return "";
+        JSONObject row = rows.optJSONObject(index);
+        if (row == null) return "";
+        String title = decodeMaybe(row.optString("title", ""));
+        String start = row.optString("start", "");
+        if (start.length() >= 16) start = start.substring(11, 16);
+        if (title.length() == 0) return "";
+        return start.length() > 0 ? start + "  " + title : title;
+    }
+
+    private static String decodeMaybe(String raw) {
+        String value = raw == null ? "" : raw.trim();
+        if (value.length() < 8 || value.indexOf(' ') >= 0) return plain(value);
+        try {
+            byte[] data = android.util.Base64.decode(value, android.util.Base64.DEFAULT);
+            String text = new String(data, "UTF-8").trim();
+            if (text.length() == 0) return plain(value);
+            for (int i = 0; i < text.length(); i++) {
+                if (text.charAt(i) < 9) return plain(value);
+            }
+            return plain(text);
+        } catch (Exception ignored) {
+            return plain(value);
+        }
+    }
+
     public final List<Channel> channels;
     public final String title;
     public final boolean truncated;
@@ -83,10 +164,33 @@ public final class Catalog {
                 String title = row.optString("title", "Episode " + row.optString("episode_num", String.valueOf(j + 1)));
                 String play = origin + "/series/" + enc(store.username) + "/" + enc(store.password) + "/" + enc(id) + "." + ext;
                 String image = picture(row, origin);
-                out.add(new Channel("episode:" + id, "E" + row.optString("episode_num", String.valueOf(j + 1)) + " · " + title, "Season " + season, play, out.size() + 1, image));
+                Channel episode = new Channel("episode:" + id, "E" + row.optString("episode_num", String.valueOf(j + 1)) + " · " + title, "Season " + season, play, out.size() + 1, image);
+                readDetails(episode, row);
+                out.add(episode);
             }
         }
         return out;
+    }
+
+    public static void fillFacts(Store store, Channel channel) throws Exception {
+        if (channel == null || "m3u".equals(store.kind)) return;
+        if (channel.plot.length() > 0 && channel.cast.length() > 0 && channel.date.length() > 0) return;
+        String kind = channel.id.startsWith("vod:") ? "vod" : channel.id.startsWith("series:") ? "series" : "";
+        if (kind.length() == 0) return;
+        String numeric = channel.id.substring(channel.id.indexOf(':') + 1);
+        String panel = serverBase(store.server);
+        HttpUrl url = HttpUrl.parse(panel + "/player_api.php");
+        if (url == null) return;
+        url = url.newBuilder()
+                .addQueryParameter("username", store.username)
+                .addQueryParameter("password", store.password)
+                .addQueryParameter("action", "vod".equals(kind) ? "get_vod_info" : "get_series_info")
+                .addQueryParameter("vod".equals(kind) ? "vod_id" : "series_id", numeric)
+                .build();
+        JSONObject body = new JSONObject(get(url.toString()));
+        JSONObject info = body.optJSONObject("info");
+        if (info != null) readDetails(channel, info);
+        readDetails(channel, body);
     }
 
     private static Catalog fetchSection(Store store, String section) throws Exception {
@@ -127,7 +231,9 @@ public final class Catalog {
         for (JSONObject row : ordered(json, groups)) {
             if (out.size() >= CAP || row.isNull("series_id")) continue;
             String id = String.valueOf(row.opt("series_id"));
-            out.add(new Channel("series:" + id, row.optString("name"), groupName(groups, row, "Series"), "", out.size() + 1, picture(row, origin)));
+            Channel channel = new Channel("series:" + id, row.optString("name"), groupName(groups, row, "Series"), "", out.size() + 1, picture(row, origin));
+            readDetails(channel, row);
+            out.add(channel);
         }
     }
 
@@ -142,6 +248,10 @@ public final class Catalog {
                 row.put("url", channel.url);
                 row.put("number", channel.number);
                 row.put("icon", channel.icon);
+                row.put("plot", channel.plot);
+                row.put("cast", channel.cast);
+                row.put("date", channel.date);
+                row.put("rating", channel.rating);
                 rows.put(row);
             } catch (Exception ignored) {
             }
@@ -164,7 +274,12 @@ public final class Catalog {
             for (int i = 0; i < rows.length(); i++) {
                 JSONObject row = rows.optJSONObject(i);
                 if (row == null) continue;
-                channels.add(new Channel(row.optString("id"), row.optString("name"), row.optString("group"), row.optString("url"), row.optInt("number"), row.optString("icon")));
+                Channel channel = new Channel(row.optString("id"), row.optString("name"), row.optString("group"), row.optString("url"), row.optInt("number"), row.optString("icon"));
+                channel.plot = row.optString("plot", "");
+                channel.cast = row.optString("cast", "");
+                channel.date = row.optString("date", "");
+                channel.rating = row.optString("rating", "");
+                channels.add(channel);
             }
         }
         if (channels.isEmpty()) throw new Exception("empty cache");
@@ -271,7 +386,9 @@ public final class Catalog {
             String group = groupName(groups, row, "Uncategorized");
             int number = row.has("num") ? row.optInt("num", out.size() + 1) : out.size() + 1;
             String url = origin + "/live/" + enc(user) + "/" + enc(pass) + "/" + enc(id) + ".m3u8";
-            out.add(new Channel("live:" + id, row.optString("name"), group, url, number, picture(row, origin)));
+            Channel channel = new Channel("live:" + id, row.optString("name"), group, url, number, picture(row, origin));
+            readDetails(channel, row);
+            out.add(channel);
         }
     }
 
@@ -283,7 +400,9 @@ public final class Catalog {
             if (ext.isEmpty()) ext = "mp4";
             String group = groupName(groups, row, "Movies");
             String url = origin + "/movie/" + enc(user) + "/" + enc(pass) + "/" + enc(id) + "." + ext;
-            out.add(new Channel("vod:" + id, row.optString("name"), group, url, out.size() + 1, picture(row, origin)));
+            Channel channel = new Channel("vod:" + id, row.optString("name"), group, url, out.size() + 1, picture(row, origin));
+            readDetails(channel, row);
+            out.add(channel);
         }
     }
 
@@ -298,6 +417,60 @@ public final class Catalog {
         if (origin == null || origin.length() == 0) return "";
         if (!raw.startsWith("/")) raw = "/" + raw;
         return origin + raw;
+    }
+
+    private static void readDetails(Channel channel, JSONObject row) {
+        if (channel == null || row == null) return;
+        JSONObject info = row.optJSONObject("info");
+        String plot = pick(row, "plot", "description", "plot_outline");
+        if (plot.length() == 0 && info != null) plot = pick(info, "plot", "description", "plot_outline");
+        if (plot.length() > 0) channel.plot = clip(plain(plot));
+        String cast = pick(row, "cast", "actors", "actor");
+        if (cast.length() == 0 && info != null) cast = pick(info, "cast", "actors", "actor");
+        if (cast.length() > 0) channel.cast = clip(plain(cast));
+        String date = pick(row, "releasedate", "release_date", "releaseDate", "year", "date");
+        if (date.length() == 0 && info != null) date = pick(info, "releasedate", "release_date", "releaseDate", "year", "date");
+        if (date.length() > 10 && date.charAt(10) == ' ') date = date.substring(0, 10);
+        if (date.length() > 0 && !"0".equals(date)) channel.date = date;
+        String rating = pick(row, "rating", "rating_5based");
+        if (rating.length() == 0 && info != null) rating = pick(info, "rating", "rating_5based");
+        if ("0".equals(rating) || "0.0".equals(rating) || "0.00".equals(rating)) rating = "";
+        if ("n/a".equalsIgnoreCase(rating)) rating = "";
+        if (rating.length() > 0) channel.rating = rating;
+    }
+
+    private static String pick(JSONObject row, String... keys) {
+        for (String key : keys) {
+            Object raw = row.opt(key);
+            if (raw instanceof JSONArray) {
+                JSONArray array = (JSONArray) raw;
+                StringBuilder joined = new StringBuilder();
+                for (int i = 0; i < array.length(); i++) {
+                    String item = array.optString(i, "").trim();
+                    if (item.length() == 0 || "null".equalsIgnoreCase(item)) continue;
+                    if (joined.length() > 0) joined.append(", ");
+                    joined.append(item);
+                }
+                if (joined.length() > 0) return joined.toString();
+                continue;
+            }
+            String value = row.optString(key, "").trim();
+            if (value.length() > 0 && !"null".equalsIgnoreCase(value) && !"n/a".equalsIgnoreCase(value)) return value;
+        }
+        return "";
+    }
+
+    private static String plain(String value) {
+        return value.replaceAll("<[^>]+>", " ")
+                .replace("&amp;", "&")
+                .replace("&quot;", "\"")
+                .replace("&#39;", "'")
+                .replace("&nbsp;", " ")
+                .replaceAll("\\s+", " ")
+                .trim();
+    }
+    private static String clip(String value) {
+        return value.length() > 900 ? value.substring(0, 900).trim() : value;
     }
 
     private static String first(JSONObject row, String... keys) {
@@ -431,9 +604,20 @@ public final class Catalog {
                 if (!response.isSuccessful() || response.body() == null) {
                     throw new Exception("The server responded with " + code);
                 }
-                String text = response.body().string();
-                if (text.length() > 8_000_000) throw new Exception("The server response is too large");
-                return text;
+                okhttp3.ResponseBody body = response.body();
+                long total = body.contentLength();
+                java.io.InputStream in = body.byteStream();
+                java.io.ByteArrayOutputStream buf = new java.io.ByteArrayOutputStream();
+                byte[] chunk = new byte[8192];
+                long read = 0;
+                int n;
+                while ((n = in.read(chunk)) >= 0) {
+                    if (read + n > 8000000) throw new Exception("The server response is too large");
+                    buf.write(chunk, 0, n);
+                    read += n;
+                    if (progress != null) progress.onProgress(read, total);
+                }
+                return new String(buf.toByteArray(), "UTF-8");
             } catch (Exception error) {
                 String message = error.getMessage() == null ? "" : error.getMessage();
                 if (message.startsWith("The server")) throw error;

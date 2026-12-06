@@ -28,7 +28,13 @@ const SERIES = rows("s", "series", [
   ["Dark", "Drama", 230],
   ["Wednesday", "Kids", 280],
 ]);
-const SEASONS = ["Season 1", "Season 2", "Season 3"];
+const FACTS: Record<string, { date: string; cast: string; plot: string }> = {
+  Dune: { date: "2021", cast: "Timothée Chalamet, Zendaya", plot: "A son of a noble house is thrown into a war over a desert planet." },
+  "The Batman": { date: "2022", cast: "Robert Pattinson, Zoë Kravitz", plot: "Batman hunts a killer who is exposing the city's secrets." },
+  Inception: { date: "2010", cast: "Leonardo DiCaprio", plot: "A thief enters dreams to plant an idea." },
+  "The Last Kingdom": { date: "2015", cast: "Alexander Dreymon", plot: "A Saxon raised by Danes is pulled between two sides of England." },
+  "Breaking Bad": { date: "2008", cast: "Bryan Cranston, Aaron Paul", plot: "A teacher starts making drugs after a hard diagnosis." },
+};
 
 type Place =
   | { kind: "home"; focus: string }
@@ -101,14 +107,18 @@ export function Look() {
         <p className="flex-1 text-sm text-[#8e98ab]">{title(place)}</p>
         {place.kind !== "home" ? (
           <button type="button" className="rounded px-3 py-2 text-sm hover:bg-[#18263a]" onClick={goBack}>
-            Back
+            {place.kind === "episodes" ? "Seasons" : place.kind === "seasons" ? "Series" : "Home"}
           </button>
         ) : null}
       </header>
       <p className="px-4 pb-2 text-sm text-[#8e98ab]">
         {place.kind === "home"
-          ? "Pick a section. Back always returns to the place you left."
-          : "Click opens. Press and hold saves the whole title, not one episode."}
+          ? "Pick a section. Each Back returns one step."
+          : place.kind === "episodes"
+            ? "Back returns to this series’s seasons."
+            : place.kind === "seasons"
+              ? "Back returns to this series in its group."
+              : "Click opens. Press and hold saves the whole title, not one episode."}
       </p>
       {note.startsWith("Saved") || note.startsWith("Removed") ? <p className="px-4 pb-2 text-sm text-[#4da3ff]">{note}</p> : null}
 
@@ -210,6 +220,7 @@ function Section({
   const names = ["Favorites", "All", ...new Set(items.map((item) => item.group))];
   const [opened, setOpened] = useState<string | null>(null);
   const [query, setQuery] = useState("");
+  const [keysOpen, setKeysOpen] = useState(false);
   const searching = query.trim().length > 0;
   const visible = searching
     ? items.filter((item) => item.name.toLowerCase().includes(query.trim().toLowerCase()))
@@ -223,24 +234,29 @@ function Section({
       <aside className="overflow-auto bg-[#10151e]">
         <p className="px-3 pt-2 text-xs text-[#4da3ff]">GROUPS</p>
         {names.map((name) => (
-          <button key={name} type="button" className={`block w-full px-3 py-2.5 text-left text-sm ${group === name ? "bg-[#18263a] text-white" : "text-[#8e98ab]"} focus:bg-[#2f6fed] focus:text-white`} onClick={() => { setOpened(name); onGroup(name); }}>
+          <button key={name} type="button" className={`block w-full px-3 py-2.5 text-left text-sm ${group === name ? "bg-[#18263a] text-white" : "text-[#8e98ab]"} focus:bg-[#2f6fed] focus:text-white`} onClick={() => { setKeysOpen(false); setOpened(name); onGroup(name); }}>
             {name}
           </button>
         ))}
       </aside>
       <section className="min-h-0 overflow-auto px-3">
         <h2 className="py-2 text-lg font-bold">{searching ? "All titles" : group}</h2>
-        <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search all titles" className="mb-2 h-10 w-full rounded-md border border-[#2a3344] bg-[#10151e] px-3 text-sm outline-none" />
-        <div className="mb-2 grid grid-cols-10 gap-1">
-          {"abcdefghijklmnopqrstuvwxyz".split("").map((letter) => (
-            <button key={letter} type="button" className="h-8 rounded bg-[#18263a] text-sm focus:bg-[#2f6fed]" onClick={() => setQuery((value) => value + letter)}>
-              {letter}
+        <input value={query} onChange={(event) => setQuery(event.target.value)} onFocus={() => setKeysOpen(true)} placeholder="Search" className="mb-2 h-10 w-full rounded-md border border-[#2a3344] bg-[#10151e] px-3 text-sm caret-[#4da3ff] outline-none focus:border-[#4da3ff]" />
+        {keysOpen ? (
+          <div className="mb-2 grid grid-cols-10 gap-1">
+            {"abcdefghijklmnopqrstuvwxyz".split("").map((letter) => (
+              <button key={letter} type="button" className="h-8 rounded bg-[#18263a] text-sm focus:bg-[#2f6fed]" onClick={() => setQuery((value) => value + letter)}>
+                {letter}
+              </button>
+            ))}
+            <button type="button" className="col-span-2 h-8 rounded bg-[#18263a] text-sm focus:bg-[#2f6fed]" onClick={() => setQuery((value) => value.slice(0, -1))}>
+              delete
             </button>
-          ))}
-          <button type="button" className="col-span-2 h-8 rounded bg-[#18263a] text-sm focus:bg-[#2f6fed]" onClick={() => setQuery((value) => value.slice(0, -1))}>
-            delete
-          </button>
-        </div>
+            <button type="button" className="col-span-2 h-8 rounded bg-[#18263a] text-sm focus:bg-[#2f6fed]" onClick={() => setKeysOpen(false)}>
+              close
+            </button>
+          </div>
+        ) : null}
         {visible.length === 0 ? <p className="py-6 text-sm text-[#8e98ab]">{searching ? "No matches in the whole list." : "Press a group to open it."}</p> : null}
         {visible.map((item) => (
           <button
@@ -258,6 +274,7 @@ function Section({
               (item as Item & { down?: number }).down = started;
             }}
             onClick={() => {
+              setKeysOpen(false);
               const down = (item as Item & { down?: number }).down ?? Date.now();
               if (Date.now() - down > 500) onHold(item);
               else onOpen(item);
@@ -273,7 +290,15 @@ function Section({
         <p className="pb-2 text-xs text-[#4da3ff]">PREVIEW</p>
         {current ? <Poster item={current} wide /> : <div className="aspect-video rounded bg-[#18263a]" />}
         <p className="pt-3 text-base font-semibold">{current?.name ?? "Choose a title"}</p>
-        <p className="pt-1 text-sm text-[#8e98ab]">{current?.kind === "series" ? "Opens seasons" : "Plays"}</p>
+        {current && FACTS[current.name] ? (
+          <>
+            <p className="pt-1 text-sm text-[#8e98ab]">{FACTS[current.name].date}</p>
+            <p className="pt-1 text-sm text-[#f4f7fb]">Cast {FACTS[current.name].cast}</p>
+            <p className="pt-2 text-sm leading-5 text-[#8e98ab]">{FACTS[current.name].plot}</p>
+          </>
+        ) : (
+          <p className="pt-1 text-sm text-[#8e98ab]">{current?.kind === "series" ? "Opens seasons" : current ? "Plays" : ""}</p>
+        )}
       </aside>
     </div>
   );
