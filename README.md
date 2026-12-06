@@ -1,0 +1,89 @@
+# TV Corner
+
+TV Corner is an IPTV player for old Android TVs. It is built for a remote, a weak processor, and a small amount of memory. The interface stays in English. Live TV, movies, and series come from an Xtream Codes server or an M3U playlist.
+
+The installable app is in [`android-tv`](android-tv). It targets Android 4.4 (API 19) and up, and it appears both in the normal launcher and on the Android TV launcher.
+
+## What you can do
+
+- Open **Live TV**, **Movies**, **Series**, or **Favorites** from the first screen.
+- Move through groups without loading their contents. Press **OK** on a group and only that group is drawn.
+- See the channel logo or the movie and series poster beside the name, when the server sends one.
+- Search the whole list, not only the rows already on screen. Several words must all match, so `bein sport` finds a channel even when it is far down the list.
+- Type on a small keyboard inside the app. The television's own keyboard is not used, so the results stay visible while each letter updates the list. English, Arabic, and digits are included.
+- Save a favorite with a long press on **OK**. A favorite is the channel, the movie, or the whole series, never a single episode.
+- Go back one step at a time. The previous group, season, or title stays selected.
+- Resume something from **Continue watching**.
+- Play with Android's own player, which is light enough for these sets. A live stream that fails as `.m3u8` is tried again as `.ts`.
+
+Each section is saved on the device after the first download. Opening Live TV again does not pull the full catalog unless you refresh.
+
+## Remote
+
+| Key | Action |
+| --- | --- |
+| Up, down, left, right | Move between groups, titles, and keys |
+| OK | Open a group, play, or open a series |
+| Hold OK | Add or remove the title from favorites |
+| Back | Close the keyboard, leave a season, or return to the previous screen |
+
+## Sign in
+
+You can type the server, username, and password on the television, or let the app read them from a USB stick.
+
+Put a text file named `tvcorner.txt` in the root of the stick. A ready-made sample is [`sample/tvcorner.txt`](sample/tvcorner.txt). Replace the example values before you use it. The app also looks for `tv-corner.txt` and `server.txt`.
+
+Key and value form:
+
+```
+server=example.com:8080
+username=your_username
+password=your_password
+```
+
+Three plain lines, in this order, work as well:
+
+```
+example.com:8080
+your_username
+your_password
+```
+
+Arabic keys are accepted: `سيرفر`, `مستخدم`, and `كلمة المرور`. For a playlist instead of a login, use one line:
+
+```
+m3u=http://example.com/playlist.m3u
+```
+
+Nothing in the sample file is a real account. Do not commit a filled-in copy.
+
+## Build the APK
+
+You need a Java 17 JDK, Android SDK 34, and Gradle 8.2.
+
+```bash
+export ANDROID_HOME=/path/to/android-sdk
+cd android-tv
+gradle assembleDebug
+```
+
+The debug package is written to `android-tv/app/build/outputs/apk/debug/app-debug.apk`. Install it over the previous version. The application id is `tv.corner.app`. Current version: 2.3 (version code 14).
+
+The player is the platform `MediaPlayer`. ExoPlayer is intentionally not used, because it is too heavy for the sets this app is meant for.
+
+## Repository map
+
+| Path | What it is |
+| --- | --- |
+| `android-tv/` | The Android TV and phone app |
+| `sample/tvcorner.txt` | Example login file for a USB stick |
+| `src/` | A browser preview of the layout, with sample titles only |
+
+The browser preview does not connect to your server and does not replace the APK.
+
+## Limits
+
+- The first open of a section still has to download that section once.
+- Very large sections are kept up to 5,000 titles, then shown in pages of 40.
+- Pictures are skipped while a search is in progress, so typing stays light.
+- Playback depends on the stream the server returns. A 403 or a codec the television cannot decode cannot be fixed in the app.

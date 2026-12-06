@@ -1,0 +1,18 @@
+# TV Corner login file.
+# Copy this onto a USB stick and name it tvcorner.txt
+# (tv-corner.txt and server.txt are also accepted).
+# Lines starting with # are ignored.
+#
+# Use either key=value lines, or three plain lines in this order:
+#   server
+#   username
+#   password
+#
+# Arabic keys work too: سيرفر, مستخدم, كلمة المرور
+
+server=example.com:8080
+username=your_username
+password=your_password
+
+# Or an M3U playlist instead of a username and password:
+# m3u=http://example.com/get.php?username=your_username&password=your_password&type=m3u_plus
