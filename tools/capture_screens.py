@@ -92,9 +92,13 @@ def wait_for(fragment, timeout=25):
     while time.time() < end:
         root = ui_root()
         last = screen_text(root)
+        if "isn't responding" in last or "Close app" in last:
+            key("KEYCODE_DPAD_RIGHT", 0.2)
+            key("KEYCODE_ENTER", 0.4)
+            continue
         if fragment in last:
             return root
-        time.sleep(0.6)
+        time.sleep(0.8)
     raise RuntimeError("timed out waiting for %r. Saw:\n%s" % (fragment, last[-800:]))
 
 
@@ -287,7 +291,11 @@ def main():
     adb("shell", "pm", "grant", PKG, "android.permission.READ_EXTERNAL_STORAGE", check=False)
     adb("push", "/tmp/sample.m3u", "/sdcard/sample.m3u")
     launch()
-    wait_for("Choose M3U file")
+    time.sleep(8)
+    try:
+        wait_for("TV Corner", 40)
+    except RuntimeError as error:
+        print(error)
     shot("01-connect")
 
     def file_picker():
