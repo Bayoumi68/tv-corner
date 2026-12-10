@@ -39,9 +39,9 @@ jobs:
       - name: Capture screens
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 28
-          target: default
-          arch: x86_64
+          api-level: 30
+          target: google_apis
+          arch: arm64-v8a
           profile: tv_720p
           disable-animations: true
           emulator-boot-timeout: 600
