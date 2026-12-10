@@ -64,10 +64,12 @@ You need a Java 17 JDK, Android SDK 34, and Gradle 8.2.
 ```bash
 export ANDROID_HOME=/path/to/android-sdk
 cd android-tv
-gradle assembleDebug
+./gradlew assembleDebug
 ```
 
-The debug package is written to `android-tv/app/build/outputs/apk/debug/app-debug.apk`. Install it over the previous version. The application id is `tv.corner.app`. Current version: 2.3 (version code 14).
+The debug package is written to `android-tv/app/build/outputs/apk/debug/app-debug.apk`. The application id is `tv.corner.app`. Current version: 3.19 (version code 40).
+
+Debug builds, including the CI artifact, are signed with `android-tv/debug.keystore` (alias `androiddebugkey`, store and key password `android`). JAR (v1) signing stays on for Android 4.4. A copy installed from an older certificate, including the published 3.18 APK, has to be removed once. After that, later debug builds update in place.
 
 The player is the platform `MediaPlayer`. ExoPlayer is intentionally not used, because it is too heavy for the sets this app is meant for.
 

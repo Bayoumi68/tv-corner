@@ -43,7 +43,7 @@ public final class History {
     public static Channel last(Context context) {
         SharedPreferences prefs = context.getSharedPreferences(PREF, Context.MODE_PRIVATE);
         String id = prefs.getString("last_id", "");
-        String url = prefs.getString("last_url", "");
+        String url = Catalog.expose(Store.load(context), prefs.getString("last_url", ""));
         if (id.length() == 0 || url.length() == 0) return null;
         return new Channel(id, prefs.getString("last_name", ""), prefs.getString("last_group", ""), url, 0, prefs.getString("last_icon", ""));
     }
@@ -57,7 +57,7 @@ public final class History {
                 .putString("last_id", channel.id)
                 .putString("last_name", channel.name)
                 .putString("last_group", channel.group)
-                .putString("last_url", channel.url)
+                .putString("last_url", Catalog.hide(Store.load(context), channel.url))
                 .putString("last_icon", channel.icon)
                 .putString("last_section", section)
                 .putInt("last_position", Math.max(0, positionMs))
@@ -73,7 +73,7 @@ public final class History {
             row.put("id", channel.id);
             row.put("name", channel.name);
             row.put("group", channel.group);
-            row.put("url", channel.url);
+            row.put("url", Catalog.hide(Store.load(context), channel.url));
             row.put("icon", channel.icon);
             row.put("number", channel.number);
             row.put("position", Math.max(0, positionMs));
@@ -108,7 +108,7 @@ public final class History {
                     item.optString("id"),
                     item.optString("name"),
                     "Continue watching",
-                    item.optString("url"),
+                    Catalog.expose(Store.load(context), item.optString("url")),
                     item.optInt("number"),
                     item.optString("icon")));
         }
