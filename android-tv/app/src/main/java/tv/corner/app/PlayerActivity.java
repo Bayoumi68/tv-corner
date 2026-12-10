@@ -1,11 +1,11 @@
 package tv.corner.app;
 
 import android.app.Activity;
-import android.media.AudioManager;
 import android.media.MediaPlayer;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
+import android.os.SystemClock;
 import android.view.KeyEvent;
 import android.view.SurfaceHolder;
 import android.view.SurfaceView;
@@ -20,80 +20,97 @@ import java.util.Map;
 
 public class PlayerActivity extends Activity implements SurfaceHolder.Callback {
     private static final int SKIP = 10000;
-
-    private MediaPlayer player;
-    private SurfaceHolder holder;
-    private TextView message;
     private View controls;
-    private TextView titleView;
-    private TextView timeView;
-    private TextView pauseButton;
-    private SeekBar seek;
-    private int pendingSeek = -1;
-    private boolean scrubbing;
-    private String channelName = "";
-    private final List<String[]> tries = new ArrayList<String[]>();
+    private boolean fillFrame;
+    private TextView fitButton;
+    private SurfaceHolder holder;
     private int index;
+    private boolean listBuilt;
+    private View listPanel;
+    private TextView message;
+    private View nextCard;
+    private TextView nextLabel;
+    private int nextSeconds;
+    private TextView pauseButton;
+    private boolean paused;
+    private int playIndex;
+    private MediaPlayer player;
+    private boolean ready;
+    private int resumeAt;
+    private View resumePanel;
+    private boolean scrubbing;
+    private SeekBar seek;
+    private boolean started;
+    private TextView timeView;
+    private boolean timedOut;
+    private TextView titleView;
+    private long watchStarted;
+    private int watchedMs;
+    private int pendingSeek = -1;
+    private String channelName = "";
+    private final List<String[]> tries = new ArrayList();
     private String channelId = "";
     private String sectionKey = "live";
     private String icon = "";
     private String playingUrl = "";
-    private int resumeAt;
-    private boolean started;
-    private boolean ready;
-    private boolean paused;
-    private boolean fillFrame;
-    private int watchedMs;
-    private long watchStarted;
     private String failReason = "Could not open this video";
-    private boolean timedOut;
-    private int nextSeconds;
-    private boolean listBuilt;
-    private View listPanel;
-    private View resumePanel;
-    private View nextCard;
-    private TextView nextLabel;
-    private TextView fitButton;
-    private final ArrayList<String> ids = new ArrayList<String>();
-    private final ArrayList<String> names = new ArrayList<String>();
-    private final ArrayList<String> urls = new ArrayList<String>();
-    private final ArrayList<String> icons = new ArrayList<String>();
-    private int playIndex;
+    private final ArrayList<String> ids = new ArrayList<>();
+    private final ArrayList<String> names = new ArrayList<>();
+    private final ArrayList<String> urls = new ArrayList<>();
+    private final ArrayList<String> icons = new ArrayList<>();
     private final Handler handler = new Handler();
     private final Runnable giveUp = new Runnable() {
         @Override
         public void run() {
-            if (!ready) {
-                timedOut = true;
-                openNext();
+            if (!PlayerActivity.this.ready) {
+                PlayerActivity.this.timedOut = true;
+                PlayerActivity.this.openNext();
             }
         }
     };
     private final Runnable hideBar = new Runnable() {
         @Override
         public void run() {
-            if (controls != null && ready) controls.setVisibility(View.GONE);
+            if (PlayerActivity.this.controls != null && PlayerActivity.this.ready) {
+                PlayerActivity.this.controls.setVisibility(8);
+            }
         }
     };
     private final Runnable applySeek = new Runnable() {
         @Override
         public void run() {
-            int target = pendingSeek;
-            pendingSeek = -1;
-            scrubbing = false;
-            if (target < 0 || player == null || !ready || channelId.startsWith("live:")) return;
-            try {
-                player.seekTo(target);
-            } catch (Exception ignored) {
-                note("Cannot move in this video");
+            int target = PlayerActivity.this.pendingSeek;
+            PlayerActivity.this.pendingSeek = -1;
+            PlayerActivity.this.scrubbing = false;
+            if (target >= 0 && PlayerActivity.this.player != null && PlayerActivity.this.ready && !PlayerActivity.this.channelId.startsWith("live:")) {
+                try {
+                    PlayerActivity.this.player.seekTo(target);
+                } catch (Exception e) {
+                    PlayerActivity.this.note("Cannot move in this video");
+                }
             }
         }
     };
     private final Runnable clock = new Runnable() {
         @Override
         public void run() {
-            paintTime();
-            if (controls.getVisibility() == View.VISIBLE) handler.postDelayed(this, 1000);
+            PlayerActivity.this.paintTime();
+            if (PlayerActivity.this.controls.getVisibility() == 0) {
+                PlayerActivity.this.handler.postDelayed(this, 1000L);
+            }
+        }
+    };
+    private final Runnable nextTick = new Runnable() {
+        @Override
+        public void run() {
+            PlayerActivity.this.nextSeconds -= 1;
+            if (PlayerActivity.this.nextSeconds <= 0) {
+                PlayerActivity.this.nextCard.setVisibility(8);
+                PlayerActivity.this.stepItem(1);
+            } else {
+                PlayerActivity.this.paintNext();
+                PlayerActivity.this.handler.postDelayed(this, 1000L);
+            }
         }
     };
 
@@ -101,40 +118,40 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_player);
-        message = findViewById(R.id.player_message);
-        controls = findViewById(R.id.player_controls);
-        titleView = findViewById(R.id.player_title);
-        timeView = findViewById(R.id.player_time);
-        pauseButton = findViewById(R.id.player_pause);
-        seek = findViewById(R.id.player_seek);
-        seek.setMax(1000);
-        seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+        this.message = (TextView) findViewById(R.id.player_message);
+        this.controls = findViewById(R.id.player_controls);
+        this.titleView = (TextView) findViewById(R.id.player_title);
+        this.timeView = (TextView) findViewById(R.id.player_time);
+        this.pauseButton = (TextView) findViewById(R.id.player_pause);
+        this.seek = (SeekBar) findViewById(R.id.player_seek);
+        this.seek.setMax(1000);
+        this.seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override
             public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
-                if (!fromUser) return;
-                int duration = durationMs();
-                if (duration <= 0) return;
-                scrubbing = true;
-                pendingSeek = (int) ((long) duration * progress / 1000L);
-                timeView.setText(clock(pendingSeek) + "  /  " + clock(duration));
-                handler.removeCallbacks(applySeek);
-                handler.postDelayed(applySeek, 220);
-                handler.removeCallbacks(hideBar);
-                handler.postDelayed(hideBar, 5000);
+                int duration;
+                if (fromUser && (duration = PlayerActivity.this.durationMs()) > 0) {
+                    PlayerActivity.this.scrubbing = true;
+                    PlayerActivity.this.pendingSeek = (int) ((duration * progress) / 1000);
+                    PlayerActivity.this.timeView.setText(PlayerActivity.clock(PlayerActivity.this.pendingSeek) + "  /  " + PlayerActivity.clock(duration));
+                    PlayerActivity.this.handler.removeCallbacks(PlayerActivity.this.applySeek);
+                    PlayerActivity.this.handler.postDelayed(PlayerActivity.this.applySeek, 220L);
+                    PlayerActivity.this.handler.removeCallbacks(PlayerActivity.this.hideBar);
+                    PlayerActivity.this.handler.postDelayed(PlayerActivity.this.hideBar, 5000L);
+                }
             }
 
             @Override
             public void onStartTrackingTouch(SeekBar bar) {
-                scrubbing = true;
+                PlayerActivity.this.scrubbing = true;
             }
 
             @Override
             public void onStopTrackingTouch(SeekBar bar) {
-                handler.removeCallbacks(applySeek);
-                applySeek.run();
+                PlayerActivity.this.handler.removeCallbacks(PlayerActivity.this.applySeek);
+                PlayerActivity.this.applySeek.run();
             }
         });
-        seek.setNextFocusDownId(R.id.player_pause);
+        this.seek.setNextFocusDownId(R.id.player_pause);
         findViewById(R.id.player_prev).setNextFocusUpId(R.id.player_seek);
         findViewById(R.id.player_back).setNextFocusUpId(R.id.player_seek);
         findViewById(R.id.player_pause).setNextFocusUpId(R.id.player_seek);
@@ -143,105 +160,113 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback {
         findViewById(R.id.player_next).setNextFocusUpId(R.id.player_seek);
         findViewById(R.id.player_list_open).setNextFocusUpId(R.id.player_seek);
         findViewById(R.id.player_fit).setNextFocusUpId(R.id.player_seek);
-        listPanel = findViewById(R.id.player_list);
-        resumePanel = findViewById(R.id.player_resume);
-        nextCard = findViewById(R.id.player_nextcard);
-        nextLabel = findViewById(R.id.next_label);
-        fitButton = findViewById(R.id.player_fit);
+        this.listPanel = findViewById(R.id.player_list);
+        this.resumePanel = findViewById(R.id.player_resume);
+        this.nextCard = findViewById(R.id.player_nextcard);
+        this.nextLabel = (TextView) findViewById(R.id.next_label);
+        this.fitButton = (TextView) findViewById(R.id.player_fit);
         readQueue();
         String url = getIntent().getStringExtra("url");
         String name = getIntent().getStringExtra("name");
-        if (name != null) channelName = name;
-        channelId = getIntent().getStringExtra("id");
-        if (channelId == null) channelId = "";
+        if (name != null) {
+            this.channelName = name;
+        }
+        this.channelId = getIntent().getStringExtra("id");
+        if (this.channelId == null) {
+            this.channelId = "";
+        }
         String section = getIntent().getStringExtra("section");
-        if (section != null && section.length() > 0) sectionKey = section;
+        if (section != null && section.length() > 0) {
+            this.sectionKey = section;
+        }
         String poster = getIntent().getStringExtra("icon");
-        if (poster != null) icon = poster;
-        resumeAt = getIntent().getIntExtra("position", 0);
-        titleView.setText(channelName);
+        if (poster != null) {
+            this.icon = poster;
+        }
+        this.resumeAt = getIntent().getIntExtra("position", 0);
+        this.titleView.setText(this.channelName);
         wire(R.id.player_prev, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                stepItem(-1);
+                PlayerActivity.this.stepItem(-1);
             }
         });
         wire(R.id.player_back, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                seekBy(-SKIP);
+                PlayerActivity.this.seekBy(-10000);
             }
         });
         wire(R.id.player_pause, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                toggle();
+                PlayerActivity.this.toggle();
             }
         });
         wire(R.id.player_restart, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                restart();
+                PlayerActivity.this.restart();
             }
         });
         wire(R.id.player_fwd, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                seekBy(SKIP);
+                PlayerActivity.this.seekBy(PlayerActivity.SKIP);
             }
         });
         wire(R.id.player_next, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                stepItem(1);
+                PlayerActivity.this.stepItem(1);
             }
         });
         wire(R.id.player_list_open, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                showList();
+                PlayerActivity.this.showList();
             }
         });
         wire(R.id.player_fit, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                toggleFit();
+                PlayerActivity.this.toggleFit();
             }
         });
         wire(R.id.resume_continue, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                chooseResume(true);
+                PlayerActivity.this.chooseResume(true);
             }
         });
         wire(R.id.resume_start, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                chooseResume(false);
+                PlayerActivity.this.chooseResume(false);
             }
         });
         wire(R.id.next_play, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                cancelNext();
-                stepItem(1);
+                PlayerActivity.this.cancelNext();
+                PlayerActivity.this.stepItem(1);
             }
         });
         wire(R.id.next_stay, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                cancelNext();
+                PlayerActivity.this.cancelNext();
             }
         });
         if (url == null || url.length() == 0) {
-            message.setText("Missing stream");
+            this.message.setText("Missing stream");
             return;
         }
         queueTries(url);
-        SurfaceView video = findViewById(R.id.video);
-        holder = video.getHolder();
-        holder.addCallback(this);
-        message.setText("Opening…");
+        SurfaceView video = (SurfaceView) findViewById(R.id.video);
+        this.holder = video.getHolder();
+        this.holder.addCallback(this);
+        this.message.setText("Opening…");
     }
 
     private void readQueue() {
@@ -249,13 +274,21 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback {
         ArrayList<String> extraNames = getIntent().getStringArrayListExtra("names");
         ArrayList<String> extraUrls = getIntent().getStringArrayListExtra("urls");
         ArrayList<String> extraIcons = getIntent().getStringArrayListExtra("icons");
-        if (extraIds == null || extraUrls == null || extraIds.size() != extraUrls.size()) return;
-        ids.addAll(extraIds);
-        urls.addAll(extraUrls);
-        if (extraNames != null) names.addAll(extraNames);
-        if (extraIcons != null) icons.addAll(extraIcons);
-        playIndex = getIntent().getIntExtra("index", 0);
-        if (playIndex < 0 || playIndex >= ids.size()) playIndex = 0;
+        if (extraIds == null || extraUrls == null || extraIds.size() != extraUrls.size()) {
+            return;
+        }
+        this.ids.addAll(extraIds);
+        this.urls.addAll(extraUrls);
+        if (extraNames != null) {
+            this.names.addAll(extraNames);
+        }
+        if (extraIcons != null) {
+            this.icons.addAll(extraIcons);
+        }
+        this.playIndex = getIntent().getIntExtra("index", 0);
+        if (this.playIndex < 0 || this.playIndex >= this.ids.size()) {
+            this.playIndex = 0;
+        }
     }
 
     private void wire(int id, View.OnClickListener listener) {
@@ -264,271 +297,326 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback {
 
     @Override
     public void surfaceCreated(SurfaceHolder surfaceHolder) {
-        holder = surfaceHolder;
-        if (player != null) player.setDisplay(holder);
-        if (!started) {
-            started = true;
+        this.holder = surfaceHolder;
+        if (this.player != null) {
+            this.player.setDisplay(this.holder);
+        }
+        if (!this.started) {
+            this.started = true;
             openNext();
         }
     }
 
     @Override
-    public void surfaceChanged(SurfaceHolder surfaceHolder, int format, int width, int height) {}
+    public void surfaceChanged(SurfaceHolder surfaceHolder, int format, int width, int height) {
+    }
 
     @Override
     public void surfaceDestroyed(SurfaceHolder surfaceHolder) {
-        if (player != null) player.setDisplay(null);
+        if (this.player != null) {
+            this.player.setDisplay(null);
+        }
     }
 
     private void queueTries(String url) {
-        tries.clear();
-        index = 0;
-        List<String> found = new ArrayList<String>();
-        if (url.contains("/live/") && url.endsWith(".m3u8")) found.add(url.substring(0, url.length() - 5) + ".ts");
+        this.tries.clear();
+        this.index = 0;
+        List<String> found = new ArrayList<>();
+        if (url.contains("/live/") && url.endsWith(".m3u8")) {
+            found.add(url.substring(0, url.length() - 5) + ".ts");
+        }
         found.add(url);
         for (String candidate : found) {
-            for (String agent : Net.AGENTS) tries.add(new String[] { candidate, agent });
+            for (String agent : Net.AGENTS) {
+                this.tries.add(new String[]{candidate, agent});
+            }
         }
     }
 
-    private void openNext() {
-        handler.removeCallbacks(giveUp);
+    public void openNext() {
+        this.handler.removeCallbacks(this.giveUp);
         releasePlayer();
-        ready = false;
-        paused = false;
-        if (index >= tries.size()) {
-            message.setText(timedOut ? "The server took too long to start the video" : failReason);
-            message.setVisibility(View.VISIBLE);
+        this.ready = false;
+        this.paused = false;
+        if (this.index >= this.tries.size()) {
+            this.message.setText(this.timedOut ? "The server took too long to start the video" : this.failReason);
+            this.message.setVisibility(0);
             return;
         }
-        timedOut = false;
-        final String[] attempt = tries.get(index);
-        index += 1;
-        message.setText("Opening…");
-        message.setVisibility(View.VISIBLE);
-        player = new MediaPlayer();
-        player.setAudioStreamType(AudioManager.STREAM_MUSIC);
-        player.setScreenOnWhilePlaying(true);
-        if (holder != null) player.setDisplay(holder);
-        player.setOnPreparedListener(new MediaPlayer.OnPreparedListener() {
+        this.timedOut = false;
+        final String[] attempt = this.tries.get(this.index);
+        this.index++;
+        this.message.setText("Opening…");
+        this.message.setVisibility(0);
+        this.player = new MediaPlayer();
+        this.player.setAudioStreamType(3);
+        this.player.setScreenOnWhilePlaying(true);
+        if (this.holder != null) {
+            this.player.setDisplay(this.holder);
+        }
+        this.player.setOnPreparedListener(new MediaPlayer.OnPreparedListener() {
             @Override
             public void onPrepared(MediaPlayer mp) {
-                ready = true;
-                playingUrl = attempt[0];
-                handler.removeCallbacks(giveUp);
-                message.setVisibility(View.GONE);
+                int i;
+                PlayerActivity.this.ready = true;
+                PlayerActivity.this.playingUrl = attempt[0];
+                PlayerActivity.this.handler.removeCallbacks(PlayerActivity.this.giveUp);
+                PlayerActivity.this.message.setVisibility(8);
                 try {
-                    mp.setVideoScalingMode(fillFrame
-                            ? MediaPlayer.VIDEO_SCALING_MODE_SCALE_TO_FIT_WITH_CROPPING
-                            : MediaPlayer.VIDEO_SCALING_MODE_SCALE_TO_FIT);
-                } catch (Exception ignored) {
+                    if (PlayerActivity.this.fillFrame) {
+                        i = 2;
+                    } else {
+                        i = 1;
+                    }
+                    mp.setVideoScalingMode(i);
+                } catch (Exception e) {
                 }
-                if (resumeAt > 20000 && !channelId.startsWith("live:")) {
-                    paused = true;
-                    paintPause();
-                    TextView label = findViewById(R.id.resume_label);
-                    label.setText("Continue from " + clock(resumeAt) + "?");
-                    resumePanel.setVisibility(View.VISIBLE);
-                    findViewById(R.id.resume_continue).requestFocus();
-                } else {
-                    resumeAt = 0;
+                if (PlayerActivity.this.resumeAt <= 20000 || PlayerActivity.this.channelId.startsWith("live:")) {
+                    PlayerActivity.this.resumeAt = 0;
                     mp.start();
-                    markPlaying();
-                    paused = false;
-                    paintPause();
+                    PlayerActivity.this.markPlaying();
+                    PlayerActivity.this.paused = false;
+                    PlayerActivity.this.paintPause();
+                } else {
+                    PlayerActivity.this.paused = true;
+                    PlayerActivity.this.paintPause();
+                    TextView label = (TextView) PlayerActivity.this.findViewById(R.id.resume_label);
+                    label.setText("Continue from " + PlayerActivity.clock(PlayerActivity.this.resumeAt) + "?");
+                    PlayerActivity.this.resumePanel.setVisibility(0);
+                    PlayerActivity.this.findViewById(R.id.resume_continue).requestFocus();
                 }
-                if (channelId.startsWith("live:")) loadGuide();
+                if (PlayerActivity.this.channelId.startsWith("live:")) {
+                    PlayerActivity.this.loadGuide();
+                }
             }
         });
-        player.setOnCompletionListener(new MediaPlayer.OnCompletionListener() {
+        this.player.setOnCompletionListener(new MediaPlayer.OnCompletionListener() {
             @Override
             public void onCompletion(MediaPlayer mp) {
-                markPaused();
-                paused = true;
-                paintPause();
-                if (!channelId.startsWith("live:") && playIndex + 1 < ids.size()) offerNext();
+                PlayerActivity.this.markPaused();
+                PlayerActivity.this.paused = true;
+                PlayerActivity.this.paintPause();
+                if (!PlayerActivity.this.channelId.startsWith("live:") && PlayerActivity.this.playIndex + 1 < PlayerActivity.this.ids.size()) {
+                    PlayerActivity.this.offerNext();
+                }
             }
         });
-        player.setOnErrorListener(new MediaPlayer.OnErrorListener() {
+        this.player.setOnErrorListener(new MediaPlayer.OnErrorListener() {
             @Override
             public boolean onError(MediaPlayer mp, int what, int extra) {
-                timedOut = false;
-                failReason = what == MediaPlayer.MEDIA_ERROR_UNSUPPORTED
-                        ? "This TV cannot play this video"
-                        : "The server did not send a playable stream";
-                handler.post(new Runnable() {
+                String str;
+                PlayerActivity.this.timedOut = false;
+                PlayerActivity playerActivity = PlayerActivity.this;
+                if (what == -1010) {
+                    str = "This TV cannot play this video";
+                } else {
+                    str = "The server did not send a playable stream";
+                }
+                playerActivity.failReason = str;
+                PlayerActivity.this.handler.post(new Runnable() {
                     @Override
                     public void run() {
-                        openNext();
+                        PlayerActivity.this.openNext();
                     }
                 });
                 return true;
             }
         });
         try {
-            Map<String, String> headers = new HashMap<String, String>();
+            String target = Net.cleanUrl(attempt[0]);
+            if (target == null) {
+                throw new Exception("unsupported");
+            }
+            Map<String, String> headers = new HashMap<>();
             headers.put("User-Agent", attempt[1]);
-            player.setDataSource(this, Uri.parse(attempt[0]), headers);
-            player.prepareAsync();
-            handler.postDelayed(giveUp, 20000);
-        } catch (Exception error) {
+            this.player.setDataSource(this, Uri.parse(target), headers);
+            this.player.prepareAsync();
+            this.handler.postDelayed(this.giveUp, 20000L);
+        } catch (Exception e) {
+            this.failReason = "This TV cannot open that link";
             openNext();
         }
     }
 
-    private void restart() {
+    public void restart() {
         cancelNext();
-        resumeAt = 0;
-        if (!channelId.startsWith("live:") && player != null && ready) {
+        this.resumeAt = 0;
+        if (!this.channelId.startsWith("live:") && this.player != null && this.ready) {
             try {
-                player.seekTo(0);
-                player.start();
-                paused = false;
+                this.player.seekTo(0);
+                this.player.start();
+                this.paused = false;
                 markPlaying();
                 paintPause();
                 paintTime();
                 showBar(R.id.player_restart);
                 return;
-            } catch (Exception ignored) {
+            } catch (Exception e) {
             }
         }
-        String url = playingUrl;
-        if (url.length() == 0 && getIntent().getStringExtra("url") != null) url = getIntent().getStringExtra("url");
-        if (url.length() == 0) return;
+        String url = this.playingUrl;
+        if (url.length() == 0 && getIntent().getStringExtra("url") != null) {
+            url = getIntent().getStringExtra("url");
+        }
+        if (url.length() == 0) {
+            return;
+        }
         queueTries(url);
         openNext();
         showBar(R.id.player_restart);
     }
 
-    private void toggle() {
-        if (player == null || !ready) return;
-        try {
-            if (paused || !player.isPlaying()) {
-                player.start();
-                paused = false;
-                markPlaying();
-            } else {
-                player.pause();
-                paused = true;
-                markPaused();
-            }
-        } catch (Exception ignored) {
+    public void toggle() {
+        if (this.player == null || !this.ready) {
             return;
         }
-        paintPause();
-        showBar(R.id.player_pause);
+        try {
+            if (!this.paused && this.player.isPlaying()) {
+                this.player.pause();
+                this.paused = true;
+                markPaused();
+                paintPause();
+                showBar(R.id.player_pause);
+            }
+            this.player.start();
+            this.paused = false;
+            markPlaying();
+            paintPause();
+            showBar(R.id.player_pause);
+        } catch (Exception e) {
+        }
     }
 
-    private void seekBy(int delta) {
-        if (channelId.startsWith("live:")) {
+    public void seekBy(int delta) {
+        if (this.channelId.startsWith("live:")) {
             note("Live");
             return;
         }
-        if (player == null || !ready) return;
+        if (this.player == null || !this.ready) {
+            return;
+        }
         try {
-            int duration = player.getDuration();
-            int target = player.getCurrentPosition() + delta;
-            if (target < 0) target = 0;
-            if (duration > 0 && target > duration - 1500) target = Math.max(0, duration - 1500);
-            player.seekTo(target);
+            int duration = this.player.getDuration();
+            int target = this.player.getCurrentPosition() + delta;
+            if (target < 0) {
+                target = 0;
+            }
+            if (duration > 0 && target > duration - 1500) {
+                target = Math.max(0, duration - 1500);
+            }
+            this.player.seekTo(target);
             note(clock(target) + (delta < 0 ? "  -10s" : "  +10s"));
-        } catch (Exception ignored) {
+        } catch (Exception e) {
             note("Cannot move in this video");
         }
-        showBar(delta < 0 ? R.id.player_seek : R.id.player_seek);
+        showBar(R.id.player_seek);
     }
 
-    private void stepItem(int delta) {
-        int next = playIndex + delta;
-        if (ids.isEmpty() || next < 0 || next >= ids.size()) {
+    public void stepItem(int delta) {
+        int next = this.playIndex + delta;
+        if (this.ids.isEmpty() || next < 0 || next >= this.ids.size()) {
             note(delta < 0 ? "No previous episode" : "No next episode");
             showBar(delta < 0 ? R.id.player_prev : R.id.player_next);
             return;
         }
         remember();
-        playIndex = next;
-        channelId = ids.get(next);
-        channelName = next < names.size() ? names.get(next) : "";
-        icon = next < icons.size() ? icons.get(next) : "";
-        String url = urls.get(next);
-        if (channelId.startsWith("live:")) sectionKey = "live";
-        else if (channelId.startsWith("vod:")) sectionKey = "vod";
-        else sectionKey = "series";
-        titleView.setText(channelName);
-        resumeAt = 0;
+        this.playIndex = next;
+        this.channelId = this.ids.get(next);
+        this.channelName = next < this.names.size() ? this.names.get(next) : "";
+        this.icon = next < this.icons.size() ? this.icons.get(next) : "";
+        String url = this.urls.get(next);
+        if (this.channelId.startsWith("live:")) {
+            this.sectionKey = "live";
+        } else if (this.channelId.startsWith("vod:")) {
+            this.sectionKey = "vod";
+        } else {
+            this.sectionKey = "series";
+        }
+        this.titleView.setText(this.channelName);
+        this.resumeAt = 0;
         queueTries(url);
-        listBuilt = false;
+        this.listBuilt = false;
         openNext();
         showBar(delta < 0 ? R.id.player_prev : R.id.player_next);
     }
 
     private void showBar(int focusId) {
-        controls.setVisibility(View.VISIBLE);
-        titleView.setText(channelName);
+        this.controls.setVisibility(0);
+        this.titleView.setText(this.channelName);
         paintPause();
         paintTime();
-        handler.removeCallbacks(hideBar);
-        handler.removeCallbacks(clock);
-        handler.post(clock);
-        handler.postDelayed(hideBar, 5000);
+        this.handler.removeCallbacks(this.hideBar);
+        this.handler.removeCallbacks(this.clock);
+        this.handler.post(this.clock);
+        this.handler.postDelayed(this.hideBar, 5000L);
         View focus = findViewById(focusId);
-        if (focus != null) focus.requestFocus();
+        if (focus != null) {
+            focus.requestFocus();
+        }
     }
 
-    private void paintPause() {
-        pauseButton.setText(paused ? "Play" : "Pause");
+    public void paintPause() {
+        this.pauseButton.setText(this.paused ? "Play" : "Pause");
     }
 
-    private void paintTime() {
-        if (channelId.startsWith("live:")) {
-            seek.setVisibility(View.GONE);
-            String shown = timeView.getText() == null ? "" : timeView.getText().toString();
-            if (!shown.startsWith("Now") && !shown.startsWith("Next")) timeView.setText("Live");
+    public void paintTime() {
+        if (this.channelId.startsWith("live:")) {
+            this.seek.setVisibility(8);
+            String shown = this.timeView.getText() == null ? "" : this.timeView.getText().toString();
+            if (shown.startsWith("Now") || shown.startsWith("Next")) {
+                return;
+            }
+            this.timeView.setText("Live");
             return;
         }
-        seek.setVisibility(View.VISIBLE);
-        int position = pendingSeek >= 0 ? pendingSeek : 0;
+        this.seek.setVisibility(0);
+        int position = this.pendingSeek >= 0 ? this.pendingSeek : 0;
         int duration = durationMs();
-        if (pendingSeek < 0) {
+        if (this.pendingSeek < 0) {
             try {
-                if (player != null && ready) position = player.getCurrentPosition();
-            } catch (Exception ignored) {
+                if (this.player != null && this.ready) {
+                    position = this.player.getCurrentPosition();
+                }
+            } catch (Exception e) {
             }
         }
-        timeView.setText(duration > 0 ? clock(position) + "  /  " + clock(duration) : clock(position));
-        if (!scrubbing && pendingSeek < 0 && duration > 0) {
-            int step = (int) Math.max(8L, Math.min(30L, 10000L * 1000L / duration));
-            seek.setKeyProgressIncrement(step);
-            seek.setProgress((int) Math.min(1000L, (long) position * 1000L / duration));
+        this.timeView.setText(duration > 0 ? clock(position) + "  /  " + clock(duration) : clock(position));
+        if (!this.scrubbing && this.pendingSeek < 0 && duration > 0) {
+            int step = (int) Math.max(8L, Math.min(30L, 10000000 / duration));
+            this.seek.setKeyProgressIncrement(step);
+            this.seek.setProgress((int) Math.min(1000L, (position * 1000) / duration));
         }
     }
 
-    private int durationMs() {
+    public int durationMs() {
         try {
-            if (player != null && ready) return Math.max(0, player.getDuration());
-        } catch (Exception ignored) {
+            if (this.player != null && this.ready) {
+                return Math.max(0, this.player.getDuration());
+            }
+        } catch (Exception e) {
         }
         return 0;
     }
 
-    private void note(String text) {
-        message.setText(text);
-        message.setVisibility(View.VISIBLE);
-        handler.postDelayed(new Runnable() {
+    public void note(String text) {
+        this.message.setText(text);
+        this.message.setVisibility(0);
+        this.handler.postDelayed(new Runnable() {
             @Override
             public void run() {
-                if (ready && !"Opening…".equals(String.valueOf(message.getText()))) message.setVisibility(View.GONE);
+                if (PlayerActivity.this.ready && !"Opening…".equals(String.valueOf(PlayerActivity.this.message.getText()))) {
+                    PlayerActivity.this.message.setVisibility(8);
+                }
             }
-        }, 1200);
+        }, 1200L);
     }
 
-    private static String clock(int ms) {
+    public static String clock(int ms) {
         int total = Math.max(0, ms / 1000);
         int hour = total / 3600;
         int minute = (total % 3600) / 60;
         int second = total % 60;
-        if (hour > 0) return hour + ":" + pad(minute) + ":" + pad(second);
-        return minute + ":" + pad(second);
+        return hour > 0 ? hour + ":" + pad(minute) + ":" + pad(second) : minute + ":" + pad(second);
     }
 
     private static String pad(int value) {
@@ -537,69 +625,69 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback {
 
     @Override
     public boolean onKeyDown(int keyCode, KeyEvent event) {
-        if (keyCode == KeyEvent.KEYCODE_BACK) {
-            if (nextCard.getVisibility() == View.VISIBLE) {
+        if (keyCode == 4) {
+            if (this.nextCard.getVisibility() == 0) {
                 cancelNext();
                 return true;
             }
-            if (listPanel.getVisibility() == View.VISIBLE) {
-                listPanel.setVisibility(View.GONE);
+            if (this.listPanel.getVisibility() == 0) {
+                this.listPanel.setVisibility(8);
                 return true;
             }
-            if (resumePanel.getVisibility() == View.VISIBLE) {
+            if (this.resumePanel.getVisibility() == 0) {
                 finish();
                 return true;
             }
-            if (controls.getVisibility() == View.VISIBLE) {
-                controls.setVisibility(View.GONE);
-                handler.removeCallbacks(hideBar);
+            if (this.controls.getVisibility() == 0) {
+                this.controls.setVisibility(8);
+                this.handler.removeCallbacks(this.hideBar);
                 return true;
             }
             finish();
             return true;
         }
-        boolean bar = controls.getVisibility() == View.VISIBLE;
-        if (listPanel.getVisibility() == View.VISIBLE && (keyCode == KeyEvent.KEYCODE_DPAD_LEFT || keyCode == KeyEvent.KEYCODE_DPAD_RIGHT)) {
+        boolean bar = this.controls.getVisibility() == 0;
+        if (this.listPanel.getVisibility() == 0 && (keyCode == 21 || keyCode == 22)) {
             return true;
         }
-        if (!bar && (keyCode == KeyEvent.KEYCODE_MENU || keyCode == KeyEvent.KEYCODE_BOOKMARK)) {
+        if (!bar && (keyCode == 82 || keyCode == 174)) {
             showList();
             return true;
         }
-        if (!bar && (keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER || keyCode == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)) {
+        if (!bar && (keyCode == 23 || keyCode == 66 || keyCode == 85)) {
             toggle();
             return true;
         }
-        if (!bar && (keyCode == KeyEvent.KEYCODE_DPAD_LEFT || keyCode == KeyEvent.KEYCODE_MEDIA_REWIND)) {
-            seekBy(-SKIP);
+        if (!bar && (keyCode == 21 || keyCode == 89)) {
+            seekBy(-10000);
             return true;
         }
-        if (!bar && (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT || keyCode == KeyEvent.KEYCODE_MEDIA_FAST_FORWARD)) {
+        if (!bar && (keyCode == 22 || keyCode == 90)) {
             seekBy(SKIP);
             return true;
         }
-        if (!bar && keyCode == KeyEvent.KEYCODE_DPAD_UP) {
-            showBar(seek.getVisibility() == View.VISIBLE ? R.id.player_seek : R.id.player_prev);
+        if (!bar && keyCode == 19) {
+            showBar(this.seek.getVisibility() == 0 ? R.id.player_seek : R.id.player_prev);
             return true;
         }
-        if (!bar && keyCode == KeyEvent.KEYCODE_MEDIA_PREVIOUS) {
+        if (!bar && keyCode == 88) {
             showBar(R.id.player_prev);
             return true;
         }
-        if (!bar && (keyCode == KeyEvent.KEYCODE_DPAD_DOWN || keyCode == KeyEvent.KEYCODE_MEDIA_NEXT)) {
+        if (!bar && (keyCode == 20 || keyCode == 87)) {
             showBar(R.id.player_next);
             return true;
         }
-        if (listPanel.getVisibility() == View.VISIBLE && (keyCode == KeyEvent.KEYCODE_DPAD_LEFT || keyCode == KeyEvent.KEYCODE_DPAD_RIGHT)) {
+        if (this.listPanel.getVisibility() == 0 && (keyCode == 21 || keyCode == 22)) {
             return true;
         }
-        if (bar && (keyCode == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)) {
+        if (bar && keyCode == 85) {
             toggle();
             return true;
         }
         if (bar) {
-            handler.removeCallbacks(hideBar);
-            handler.postDelayed(hideBar, 5000);
+            this.handler.removeCallbacks(this.hideBar);
+            this.handler.postDelayed(this.hideBar, 5000L);
         }
         return super.onKeyDown(keyCode, event);
     }
@@ -607,10 +695,12 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback {
     @Override
     protected void onStop() {
         super.onStop();
-        if (player != null && ready && !paused) {
+        if (this.player != null && this.ready && !this.paused) {
             try {
-                if (player.isPlaying()) player.pause();
-            } catch (Exception ignored) {
+                if (this.player.isPlaying()) {
+                    this.player.pause();
+                }
+            } catch (Exception e) {
             }
             markPaused();
         }
@@ -619,11 +709,11 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback {
     @Override
     protected void onStart() {
         super.onStart();
-        if (player != null && ready && !paused && resumePanel.getVisibility() != View.VISIBLE) {
+        if (this.player != null && this.ready && !this.paused && this.resumePanel.getVisibility() != 0) {
             try {
-                player.start();
+                this.player.start();
                 markPlaying();
-            } catch (Exception ignored) {
+            } catch (Exception e) {
             }
         }
     }
@@ -631,123 +721,116 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback {
     @Override
     protected void onDestroy() {
         remember();
-        handler.removeCallbacks(giveUp);
-        handler.removeCallbacks(hideBar);
-        handler.removeCallbacks(clock);
-        handler.removeCallbacks(nextTick);
+        this.handler.removeCallbacks(this.giveUp);
+        this.handler.removeCallbacks(this.hideBar);
+        this.handler.removeCallbacks(this.clock);
+        this.handler.removeCallbacks(this.nextTick);
         releasePlayer();
         super.onDestroy();
     }
 
     private void remember() {
         markPaused();
-        if (channelId.length() == 0) return;
+        if (this.channelId.length() == 0) {
+            return;
+        }
         int position = 0;
         int duration = 0;
         try {
-            if (player != null && ready) {
-                position = player.getCurrentPosition();
-                duration = player.getDuration();
+            if (this.player != null && this.ready) {
+                position = this.player.getCurrentPosition();
+                duration = this.player.getDuration();
             }
-        } catch (Exception ignored) {
+        } catch (Exception e) {
         }
-        String url = playingUrl;
-        if (url.length() == 0 && getIntent().getStringExtra("url") != null) url = getIntent().getStringExtra("url");
-        History.watched(this, sectionKey, new Channel(channelId, channelName, "", url, 0, icon), position, duration, watchedMs);
+        String url = this.playingUrl;
+        History.watched(this, this.sectionKey, new Channel(this.channelId, this.channelName, "", (url.length() != 0 || getIntent().getStringExtra("url") == null) ? url : getIntent().getStringExtra("url"), 0, this.icon), position, duration, this.watchedMs);
     }
 
-    private void markPlaying() {
-        if (watchStarted == 0) watchStarted = android.os.SystemClock.elapsedRealtime();
+    public void markPlaying() {
+        if (this.watchStarted == 0) {
+            this.watchStarted = SystemClock.elapsedRealtime();
+        }
     }
 
-    private void markPaused() {
-        if (watchStarted == 0) return;
-        watchedMs += (int) (android.os.SystemClock.elapsedRealtime() - watchStarted);
-        watchStarted = 0;
-    }
-
-    private void chooseResume(boolean keep) {
-        resumePanel.setVisibility(View.GONE);
-        if (player == null) return;
-        try {
-            player.seekTo(keep ? resumeAt : 0);
-            player.start();
-        } catch (Exception ignored) {
+    public void markPaused() {
+        if (this.watchStarted == 0) {
             return;
         }
-        resumeAt = 0;
-        paused = false;
-        markPlaying();
-        paintPause();
+        this.watchedMs += (int) (SystemClock.elapsedRealtime() - this.watchStarted);
+        this.watchStarted = 0L;
     }
 
-    private void toggleFit() {
-        fillFrame = !fillFrame;
-        fitButton.setText(fillFrame ? "Fit" : "Fill");
-        if (player != null && ready) {
+    public void chooseResume(boolean keep) {
+        this.resumePanel.setVisibility(8);
+        if (this.player == null) {
+            return;
+        }
+        try {
+            this.player.seekTo(keep ? this.resumeAt : 0);
+            this.player.start();
+            this.resumeAt = 0;
+            this.paused = false;
+            markPlaying();
+            paintPause();
+        } catch (Exception e) {
+        }
+    }
+
+    public void toggleFit() {
+        this.fillFrame = !this.fillFrame;
+        this.fitButton.setText(this.fillFrame ? "Fit" : "Fill");
+        if (this.player != null && this.ready) {
             try {
-                player.setVideoScalingMode(fillFrame
-                        ? MediaPlayer.VIDEO_SCALING_MODE_SCALE_TO_FIT_WITH_CROPPING
-                        : MediaPlayer.VIDEO_SCALING_MODE_SCALE_TO_FIT);
-            } catch (Exception ignored) {
+                this.player.setVideoScalingMode(this.fillFrame ? 2 : 1);
+            } catch (Exception e) {
             }
         }
     }
 
-    private void offerNext() {
-        nextSeconds = 8;
-        nextCard.setVisibility(View.VISIBLE);
+    public void offerNext() {
+        this.nextSeconds = 8;
+        this.nextCard.setVisibility(0);
         paintNext();
         findViewById(R.id.next_stay).requestFocus();
-        handler.removeCallbacks(nextTick);
-        handler.postDelayed(nextTick, 1000);
+        this.handler.removeCallbacks(this.nextTick);
+        this.handler.postDelayed(this.nextTick, 1000L);
     }
 
-    private void paintNext() {
-        String name = playIndex + 1 < names.size() ? names.get(playIndex + 1) : "the next episode";
-        nextLabel.setText("Next in " + nextSeconds + "s\n" + name);
+    public void paintNext() {
+        String name = this.playIndex + 1 < this.names.size() ? this.names.get(this.playIndex + 1) : "the next episode";
+        this.nextLabel.setText("Next in " + this.nextSeconds + "s\n" + name);
     }
 
-    private void cancelNext() {
-        handler.removeCallbacks(nextTick);
-        nextCard.setVisibility(View.GONE);
+    public void cancelNext() {
+        this.handler.removeCallbacks(this.nextTick);
+        this.nextCard.setVisibility(8);
     }
 
-    private final Runnable nextTick = new Runnable() {
-        @Override
-        public void run() {
-            nextSeconds -= 1;
-            if (nextSeconds <= 0) {
-                nextCard.setVisibility(View.GONE);
-                stepItem(1);
-                return;
-            }
-            paintNext();
-            handler.postDelayed(this, 1000);
+    public void showList() {
+        if (!this.listBuilt) {
+            buildList();
         }
-    };
-
-    private void showList() {
-        if (!listBuilt) buildList();
-        listPanel.setVisibility(View.VISIBLE);
-        controls.setVisibility(View.GONE);
-        handler.removeCallbacks(hideBar);
+        this.listPanel.setVisibility(0);
+        this.controls.setVisibility(8);
+        this.handler.removeCallbacks(this.hideBar);
     }
 
     private void buildList() {
-        LinearLayout rows = findViewById(R.id.player_list_rows);
+        LinearLayout rows = (LinearLayout) findViewById(R.id.player_list_rows);
         rows.removeAllViews();
-        String heading = channelId.startsWith("episode:") ? "Episodes" : channelId.startsWith("vod:") ? "Movies" : "Channels";
+        String heading = this.channelId.startsWith("episode:") ? "Episodes" : this.channelId.startsWith("vod:") ? "Movies" : "Channels";
         ((TextView) findViewById(R.id.player_list_title)).setText(heading);
         View current = null;
-        for (int i = 0; i < ids.size(); i++) {
+        int i = 0;
+        while (i < this.ids.size()) {
             final int at = i;
-            TextView item = new TextView(PlayerActivity.this);
-            item.setText(i < names.size() ? names.get(i) : "Untitled");
-            item.setTextColor(i == playIndex ? 0xFFFFFFFF : 0xFFC5D0E0);
-            item.setTextSize(16);
-            item.setMinHeight(Math.round(48 * getResources().getDisplayMetrics().density));
-            item.setGravity(android.view.Gravity.CENTER_VERTICAL);
+            TextView item = new TextView(this);
+            item.setText(i < this.names.size() ? this.names.get(i) : "Untitled");
+            item.setTextColor(i == this.playIndex ? -1 : -3813152);
+            item.setTextSize(16.0f);
+            item.setMinHeight(Math.round(getResources().getDisplayMetrics().density * 48.0f));
+            item.setGravity(16);
             item.setPadding(18, 10, 18, 10);
             item.setFocusable(true);
             item.setClickable(true);
@@ -755,29 +838,40 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback {
             item.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
-                    listPanel.setVisibility(View.GONE);
-                    if (at != playIndex) stepItem(at - playIndex);
+                    PlayerActivity.this.listPanel.setVisibility(8);
+                    if (at != PlayerActivity.this.playIndex) {
+                        PlayerActivity.this.stepItem(at - PlayerActivity.this.playIndex);
+                    }
                 }
             });
             rows.addView(item);
-            if (i == playIndex) current = item;
+            if (i == this.playIndex) {
+                current = item;
+            }
+            i++;
         }
-        listBuilt = true;
-        if (current != null) current.requestFocus();
+        this.listBuilt = true;
+        if (current != null) {
+            current.requestFocus();
+        }
     }
 
-    private void loadGuide() {
+    public void loadGuide() {
         final Store snapshot = Store.load(this);
-        final String id = channelId;
+        final String id = this.channelId;
         new Thread(new Runnable() {
             @Override
             public void run() {
                 final String guide = Catalog.guide(snapshot, id);
-                if (guide.length() == 0) return;
-                runOnUiThread(new Runnable() {
+                if (guide.length() == 0) {
+                    return;
+                }
+                PlayerActivity.this.runOnUiThread(new Runnable() {
                     @Override
                     public void run() {
-                        if (id.equals(channelId)) timeView.setText(guide);
+                        if (id.equals(PlayerActivity.this.channelId)) {
+                            PlayerActivity.this.timeView.setText(guide);
+                        }
                     }
                 });
             }
@@ -785,12 +879,21 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback {
     }
 
     private void releasePlayer() {
-        if (player == null) return;
-        try {
-            player.reset();
-        } catch (Exception ignored) {
+        MediaPlayer old = this.player;
+        this.player = null;
+        if (old == null) {
+            return;
         }
-        player.release();
-        player = null;
+        try {
+            old.setOnPreparedListener(null);
+            old.setOnErrorListener(null);
+            old.setOnCompletionListener(null);
+            old.setDisplay(null);
+        } catch (Exception e) {
+        }
+        try {
+            old.release();
+        } catch (Exception e2) {
+        }
     }
 }

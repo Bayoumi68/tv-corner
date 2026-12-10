@@ -67,7 +67,9 @@ cd android-tv
 gradle assembleDebug
 ```
 
-The debug package is written to `android-tv/app/build/outputs/apk/debug/app-debug.apk`. Install it over the previous version. The application id is `tv.corner.app`. Current version: 2.3 (version code 14).
+The debug package is written to `android-tv/app/build/outputs/apk/debug/app-debug.apk`. The application id is `tv.corner.app`. Current version: 3.18 (version code 39).
+
+Debug builds, including the CI artifact, are signed with `android-tv/debug.keystore` (alias `androiddebugkey`, store and key password `android`). JAR (v1) signing stays on for Android 4.4. The 3.18 build that is already installed was signed with a different key, so remove the app once before installing this one. After that, later debug builds update in place.
 
 The player is the platform `MediaPlayer`. ExoPlayer is intentionally not used, because it is too heavy for the sets this app is meant for.
 

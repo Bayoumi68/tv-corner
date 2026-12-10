@@ -1,307 +1,39 @@
-<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:layout_width="match_parent"
-    android:layout_height="match_parent"
-    android:background="#000000">
-
-    <SurfaceView
-        android:id="@+id/video"
-        android:layout_width="match_parent"
-        android:layout_height="match_parent" />
-
-    <LinearLayout
-        android:id="@+id/player_list"
-        android:layout_width="320dp"
-        android:layout_height="match_parent"
-        android:background="#ee121611"
-        android:orientation="vertical"
-        android:padding="12dp"
-        android:visibility="gone">
-
-        <TextView
-            android:id="@+id/player_list_title"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:paddingBottom="8dp"
-            android:text="Channels"
-            android:textColor="@color/cream"
-            android:textSize="18sp" />
-
-        <ScrollView
-            android:layout_width="match_parent"
-            android:layout_height="0dp"
-            android:layout_weight="1">
-
-            <LinearLayout
-                android:id="@+id/player_list_rows"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="vertical" />
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout android:background="#ff000000" android:layout_width="fill_parent" android:layout_height="fill_parent"
+  xmlns:android="http://schemas.android.com/apk/res/android">
+    <SurfaceView android:id="@id/video" android:layout_width="fill_parent" android:layout_height="fill_parent" />
+    <LinearLayout android:orientation="vertical" android:id="@id/player_list" android:background="#ee121611" android:padding="12.0dip" android:visibility="gone" android:layout_width="320.0dip" android:layout_height="fill_parent">
+        <TextView android:textSize="18.0sp" android:textColor="@color/cream" android:id="@id/player_list_title" android:paddingBottom="8.0dip" android:layout_width="fill_parent" android:layout_height="wrap_content" android:text="Channels" />
+        <ScrollView android:layout_width="fill_parent" android:layout_height="0.0dip" android:layout_weight="1.0">
+            <LinearLayout android:orientation="vertical" android:id="@id/player_list_rows" android:layout_width="fill_parent" android:layout_height="wrap_content" />
         </ScrollView>
     </LinearLayout>
-
-    <LinearLayout
-        android:id="@+id/player_resume"
-        android:layout_width="420dp"
-        android:layout_height="wrap_content"
-        android:layout_gravity="center"
-        android:background="#ee121611"
-        android:orientation="vertical"
-        android:padding="16dp"
-        android:visibility="gone">
-
-        <TextView
-            android:id="@+id/resume_label"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:paddingBottom="10dp"
-            android:textColor="@color/cream"
-            android:textSize="18sp" />
-
-        <TextView
-            android:id="@+id/resume_continue"
-            android:layout_width="match_parent"
-            android:layout_height="44dp"
-            android:layout_marginBottom="8dp"
-            android:background="@drawable/row_bg"
-            android:clickable="true"
-            android:focusable="true"
-            android:gravity="center"
-            android:text="Continue"
-            android:textColor="@color/cream"
-            android:textSize="16sp" />
-
-        <TextView
-            android:id="@+id/resume_start"
-            android:layout_width="match_parent"
-            android:layout_height="44dp"
-            android:background="@drawable/row_bg"
-            android:clickable="true"
-            android:focusable="true"
-            android:gravity="center"
-            android:text="Start over"
-            android:textColor="@color/cream"
-            android:textSize="16sp" />
+    <LinearLayout android:layout_gravity="center" android:orientation="vertical" android:id="@id/player_resume" android:background="#ee121611" android:padding="16.0dip" android:visibility="gone" android:layout_width="420.0dip" android:layout_height="wrap_content">
+        <TextView android:textSize="18.0sp" android:textColor="@color/cream" android:id="@id/resume_label" android:paddingBottom="10.0dip" android:layout_width="fill_parent" android:layout_height="wrap_content" />
+        <TextView android:textSize="16.0sp" android:textColor="@color/cream" android:gravity="center" android:id="@id/resume_continue" android:background="@drawable/row_bg" android:focusable="true" android:clickable="true" android:layout_width="fill_parent" android:layout_height="44.0dip" android:layout_marginBottom="8.0dip" android:text="Continue" />
+        <TextView android:textSize="16.0sp" android:textColor="@color/cream" android:gravity="center" android:id="@id/resume_start" android:background="@drawable/row_bg" android:focusable="true" android:clickable="true" android:layout_width="fill_parent" android:layout_height="44.0dip" android:text="Start over" />
     </LinearLayout>
-
-    <LinearLayout
-        android:id="@+id/player_nextcard"
-        android:layout_width="460dp"
-        android:layout_height="wrap_content"
-        android:layout_gravity="bottom|center_horizontal"
-        android:layout_marginBottom="120dp"
-        android:background="#ee121611"
-        android:orientation="vertical"
-        android:padding="16dp"
-        android:visibility="gone">
-
-        <TextView
-            android:id="@+id/next_label"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:paddingBottom="10dp"
-            android:textColor="@color/cream"
-            android:textSize="18sp" />
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="horizontal">
-
-            <TextView
-                android:id="@+id/next_play"
-                android:layout_width="0dp"
-                android:layout_height="44dp"
-                android:layout_marginRight="8dp"
-                android:layout_weight="1"
-                android:background="@drawable/row_bg"
-                android:clickable="true"
-                android:focusable="true"
-                android:gravity="center"
-                android:text="Next"
-                android:textColor="@color/cream"
-                android:textSize="16sp" />
-
-            <TextView
-                android:id="@+id/next_stay"
-                android:layout_width="0dp"
-                android:layout_height="44dp"
-                android:layout_weight="1"
-                android:background="@drawable/row_bg"
-                android:clickable="true"
-                android:focusable="true"
-                android:gravity="center"
-                android:text="Stay"
-                android:textColor="@color/cream"
-                android:textSize="16sp" />
+    <LinearLayout android:layout_gravity="bottom|center" android:orientation="vertical" android:id="@id/player_nextcard" android:background="#ee121611" android:padding="16.0dip" android:visibility="gone" android:layout_width="460.0dip" android:layout_height="wrap_content" android:layout_marginBottom="120.0dip">
+        <TextView android:textSize="18.0sp" android:textColor="@color/cream" android:id="@id/next_label" android:paddingBottom="10.0dip" android:layout_width="fill_parent" android:layout_height="wrap_content" />
+        <LinearLayout android:orientation="horizontal" android:layout_width="fill_parent" android:layout_height="wrap_content">
+            <TextView android:textSize="16.0sp" android:textColor="@color/cream" android:gravity="center" android:id="@id/next_play" android:background="@drawable/row_bg" android:focusable="true" android:clickable="true" android:layout_width="0.0dip" android:layout_height="44.0dip" android:layout_marginRight="8.0dip" android:text="Next" android:layout_weight="1.0" />
+            <TextView android:textSize="16.0sp" android:textColor="@color/cream" android:gravity="center" android:id="@id/next_stay" android:background="@drawable/row_bg" android:focusable="true" android:clickable="true" android:layout_width="0.0dip" android:layout_height="44.0dip" android:text="Stay" android:layout_weight="1.0" />
         </LinearLayout>
     </LinearLayout>
-
-    <TextView
-        android:id="@+id/player_message"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_gravity="center"
-        android:background="#cc121611"
-        android:gravity="center"
-        android:padding="16dp"
-        android:textColor="@color/cream"
-        android:textSize="18sp" />
-
-    <LinearLayout
-        android:id="@+id/player_controls"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_gravity="bottom"
-        android:background="#cc121611"
-        android:orientation="vertical"
-        android:padding="12dp"
-        android:visibility="gone">
-
-        <TextView
-            android:id="@+id/player_title"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:textColor="@color/cream"
-            android:textSize="18sp" />
-
-        <TextView
-            android:id="@+id/player_time"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:paddingTop="2dp"
-            android:textColor="@color/muted"
-            android:textSize="14sp" />
-
-        <SeekBar
-            android:id="@+id/player_seek"
-            android:layout_width="match_parent"
-            android:layout_height="36dp"
-            android:layout_marginTop="6dp"
-            android:focusable="true"
-            android:max="1000"
-            android:paddingLeft="8dp"
-            android:paddingRight="8dp"
-            android:progressDrawable="@drawable/seek_track"
-            android:thumb="@drawable/seek_thumb" />
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:gravity="center"
-            android:orientation="horizontal"
-            android:paddingTop="8dp">
-
-            <TextView
-                android:id="@+id/player_list_open"
-                android:layout_width="0dp"
-                android:layout_height="44dp"
-                android:layout_margin="4dp"
-                android:layout_weight="1"
-                android:background="@drawable/row_bg"
-                android:clickable="true"
-                android:focusable="true"
-                android:gravity="center"
-                android:text="List"
-                android:textColor="@color/cream"
-                android:textSize="15sp" />
-
-            <TextView
-                android:id="@+id/player_prev"
-                android:layout_width="0dp"
-                android:layout_height="44dp"
-                android:layout_margin="4dp"
-                android:layout_weight="1"
-                android:background="@drawable/row_bg"
-                android:clickable="true"
-                android:focusable="true"
-                android:gravity="center"
-                android:text="Prev"
-                android:textColor="@color/cream"
-                android:textSize="15sp" />
-
-            <TextView
-                android:id="@+id/player_back"
-                android:layout_width="0dp"
-                android:layout_height="44dp"
-                android:layout_margin="4dp"
-                android:layout_weight="1"
-                android:background="@drawable/row_bg"
-                android:clickable="true"
-                android:focusable="true"
-                android:gravity="center"
-                android:text="-10s"
-                android:textColor="@color/cream"
-                android:textSize="15sp" />
-
-            <TextView
-                android:id="@+id/player_pause"
-                android:layout_width="0dp"
-                android:layout_height="44dp"
-                android:layout_margin="4dp"
-                android:layout_weight="1"
-                android:background="@drawable/row_bg"
-                android:clickable="true"
-                android:focusable="true"
-                android:gravity="center"
-                android:text="Pause"
-                android:textColor="@color/cream"
-                android:textSize="15sp" />
-
-            <TextView
-                android:id="@+id/player_restart"
-                android:layout_width="0dp"
-                android:layout_height="44dp"
-                android:layout_margin="4dp"
-                android:layout_weight="1"
-                android:background="@drawable/row_bg"
-                android:clickable="true"
-                android:focusable="true"
-                android:gravity="center"
-                android:text="Restart"
-                android:textColor="@color/cream"
-                android:textSize="15sp" />
-
-            <TextView
-                android:id="@+id/player_fwd"
-                android:layout_width="0dp"
-                android:layout_height="44dp"
-                android:layout_margin="4dp"
-                android:layout_weight="1"
-                android:background="@drawable/row_bg"
-                android:clickable="true"
-                android:focusable="true"
-                android:gravity="center"
-                android:text="+10s"
-                android:textColor="@color/cream"
-                android:textSize="15sp" />
-
-            <TextView
-                android:id="@+id/player_next"
-                android:layout_width="0dp"
-                android:layout_height="44dp"
-                android:layout_margin="4dp"
-                android:layout_weight="1"
-                android:background="@drawable/row_bg"
-                android:clickable="true"
-                android:focusable="true"
-                android:gravity="center"
-                android:text="Next"
-                android:textColor="@color/cream"
-                android:textSize="15sp" />
-
-            <TextView
-                android:id="@+id/player_fit"
-                android:layout_width="0dp"
-                android:layout_height="44dp"
-                android:layout_margin="4dp"
-                android:layout_weight="1"
-                android:background="@drawable/row_bg"
-                android:clickable="true"
-                android:focusable="true"
-                android:gravity="center"
-                android:text="Fill"
-                android:textColor="@color/cream"
-                android:textSize="15sp" />
+    <TextView android:textSize="18.0sp" android:textColor="@color/cream" android:gravity="center" android:layout_gravity="center" android:id="@id/player_message" android:background="#cc121611" android:padding="16.0dip" android:layout_width="fill_parent" android:layout_height="wrap_content" />
+    <LinearLayout android:layout_gravity="bottom" android:orientation="vertical" android:id="@id/player_controls" android:background="#cc121611" android:padding="12.0dip" android:visibility="gone" android:layout_width="fill_parent" android:layout_height="wrap_content">
+        <TextView android:textSize="18.0sp" android:textColor="@color/cream" android:id="@id/player_title" android:layout_width="fill_parent" android:layout_height="wrap_content" />
+        <TextView android:textSize="14.0sp" android:textColor="@color/muted" android:id="@id/player_time" android:paddingTop="2.0dip" android:layout_width="fill_parent" android:layout_height="wrap_content" />
+        <SeekBar android:id="@id/player_seek" android:paddingLeft="8.0dip" android:paddingRight="8.0dip" android:focusable="true" android:layout_width="fill_parent" android:layout_height="36.0dip" android:layout_marginTop="6.0dip" android:max="1000" android:progressDrawable="@drawable/seek_track" android:thumb="@drawable/seek_thumb" />
+        <LinearLayout android:gravity="center" android:orientation="horizontal" android:paddingTop="8.0dip" android:layout_width="fill_parent" android:layout_height="wrap_content">
+            <TextView android:textSize="15.0sp" android:textColor="@color/cream" android:gravity="center" android:id="@id/player_list_open" android:background="@drawable/row_bg" android:focusable="true" android:clickable="true" android:layout_width="0.0dip" android:layout_height="44.0dip" android:layout_margin="4.0dip" android:text="List" android:layout_weight="1.0" />
+            <TextView android:textSize="15.0sp" android:textColor="@color/cream" android:gravity="center" android:id="@id/player_prev" android:background="@drawable/row_bg" android:focusable="true" android:clickable="true" android:layout_width="0.0dip" android:layout_height="44.0dip" android:layout_margin="4.0dip" android:text="Prev" android:layout_weight="1.0" />
+            <TextView android:textSize="15.0sp" android:textColor="@color/cream" android:gravity="center" android:id="@id/player_back" android:background="@drawable/row_bg" android:focusable="true" android:clickable="true" android:layout_width="0.0dip" android:layout_height="44.0dip" android:layout_margin="4.0dip" android:text="-10s" android:layout_weight="1.0" />
+            <TextView android:textSize="15.0sp" android:textColor="@color/cream" android:gravity="center" android:id="@id/player_pause" android:background="@drawable/row_bg" android:focusable="true" android:clickable="true" android:layout_width="0.0dip" android:layout_height="44.0dip" android:layout_margin="4.0dip" android:text="Pause" android:layout_weight="1.0" />
+            <TextView android:textSize="15.0sp" android:textColor="@color/cream" android:gravity="center" android:id="@id/player_restart" android:background="@drawable/row_bg" android:focusable="true" android:clickable="true" android:layout_width="0.0dip" android:layout_height="44.0dip" android:layout_margin="4.0dip" android:text="Restart" android:layout_weight="1.0" />
+            <TextView android:textSize="15.0sp" android:textColor="@color/cream" android:gravity="center" android:id="@id/player_fwd" android:background="@drawable/row_bg" android:focusable="true" android:clickable="true" android:layout_width="0.0dip" android:layout_height="44.0dip" android:layout_margin="4.0dip" android:text="+10s" android:layout_weight="1.0" />
+            <TextView android:textSize="15.0sp" android:textColor="@color/cream" android:gravity="center" android:id="@id/player_next" android:background="@drawable/row_bg" android:focusable="true" android:clickable="true" android:layout_width="0.0dip" android:layout_height="44.0dip" android:layout_margin="4.0dip" android:text="Next" android:layout_weight="1.0" />
+            <TextView android:textSize="15.0sp" android:textColor="@color/cream" android:gravity="center" android:id="@id/player_fit" android:background="@drawable/row_bg" android:focusable="true" android:clickable="true" android:layout_width="0.0dip" android:layout_height="44.0dip" android:layout_margin="4.0dip" android:text="Fill" android:layout_weight="1.0" />
         </LinearLayout>
     </LinearLayout>
 </FrameLayout>

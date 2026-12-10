@@ -1,9 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="bg">#07090d</color>
-    <color name="surface">#10151e</color>
-    <color name="cream">#f4f7fb</color>
-    <color name="muted">#8e98ab</color>
-    <color name="gold">#4da3ff</color>
-    <color name="ink">#07090d</color>
-    <color name="danger">#e07a6a</color>
+    <color name="bg">#ff07090d</color>
+    <color name="cream">#fff4f7fb</color>
+    <color name="danger">#ffe07a6a</color>
+    <color name="gold">#ff4da3ff</color>
+    <color name="ink">#ff07090d</color>
+    <color name="muted">#ff8e98ab</color>
+    <color name="surface">#ff10151e</color>
 </resources>

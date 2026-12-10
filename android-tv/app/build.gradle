@@ -10,15 +10,35 @@ android {
         applicationId "tv.corner.app"
         minSdk 19
         targetSdk 28
-        versionCode 23
-        versionName "3.2"
+        versionCode 39
+        versionName "3.18"
         multiDexEnabled true
+    }
+
+    signingConfigs {
+        // Committed on purpose so a debug APK from CI can update the previous
+        // one. Passwords are the public Android debug defaults. v1 stays on
+        // because Android 4.4 only understands JAR signing.
+        debug {
+            storeFile rootProject.file("debug.keystore")
+            storePassword "android"
+            keyAlias "androiddebugkey"
+            keyPassword "android"
+            enableV1Signing true
+            enableV2Signing true
+        }
     }
 
     compileOptions {
         coreLibraryDesugaringEnabled true
         sourceCompatibility JavaVersion.VERSION_1_8
         targetCompatibility JavaVersion.VERSION_1_8
+    }
+
+    buildTypes {
+        debug {
+            signingConfig signingConfigs.debug
+        }
     }
 
     lint {
