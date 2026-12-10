@@ -4,6 +4,18 @@ TV Corner is an IPTV player for old Android TVs. It is built for a remote, a wea
 
 The installable app is in [`android-tv`](android-tv). It targets Android 4.4 (API 19) and up, and it appears both in the normal launcher and on the Android TV launcher.
 
+## Screenshots
+
+These are from the 3.20 build on a 720p television emulator. The list is a local sample with made-up names.
+
+<p>
+<img src="docs/screenshots/connect.png" width="420" alt="Connect screen">
+<img src="docs/screenshots/home.png" width="420" alt="Home screen">
+<img src="docs/screenshots/live-groups.png" width="420" alt="Live TV groups">
+</p>
+
+Sign in, the home screen (the version sits in the bottom-right corner), and the Live TV groups.
+
 ## What you can do
 
 - Open **Live TV**, **Movies**, **Series**, or **Favorites** from the first screen.

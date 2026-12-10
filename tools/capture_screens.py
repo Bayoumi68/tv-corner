@@ -138,6 +138,8 @@ def move_to(fragment, directions):
 
 
 class Handler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.0"
+
     def log_message(self, fmt, *args):
         print("http", fmt % args)
 
@@ -299,10 +301,15 @@ def main():
     shot("01-connect")
 
     def file_picker():
-        seek_focus("Choose M3U file", ["KEYCODE_DPAD_UP"])
+        for _ in range(6):
+            if "Choose M3U file" in label(focused(ui_root())):
+                break
+            key("KEYCODE_DPAD_UP", 0.35)
         ok()
         time.sleep(1.5)
         shot("02-file-picker")
+        if "Choose the M3U" not in screen_text(ui_root()) and "Storage" not in screen_text(ui_root()):
+            print("picker did not open")
         key("KEYCODE_BACK", 0.6)
 
     step("file-picker", file_picker)
@@ -315,19 +322,17 @@ def main():
         ok()
         wait_for("Sample News", 40)
         shot("04-live-groups")
-        seek_focus("Sample News", ["KEYCODE_DPAD_DOWN"])
         ok()
-        time.sleep(1.0)
+        wait_for("Sample News One", 20)
         shot("05-live-channels")
-        seek_focus("Search", ["KEYCODE_DPAD_UP", "KEYCODE_DPAD_LEFT"])
-        if "Search" in label(focused(ui_root())):
-            ok()
-            time.sleep(0.8)
+        key("KEYCODE_DPAD_UP", 0.4)
+        ok()
+        time.sleep(0.8)
         shot("06-search-keyboard")
         key("KEYCODE_BACK", 0.4)
-        seek_focus("Sample", ["KEYCODE_DPAD_RIGHT", "KEYCODE_DPAD_DOWN"])
+        key("KEYCODE_DPAD_DOWN", 0.4)
         adb("shell", "input", "keyevent", "--longpress", "KEYCODE_DPAD_CENTER", check=False)
-        time.sleep(0.8)
+        time.sleep(1.0)
 
     step("live", home_and_live)
 
