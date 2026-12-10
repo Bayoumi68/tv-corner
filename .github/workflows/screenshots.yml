@@ -9,7 +9,7 @@ on:
 
 jobs:
   capture:
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
@@ -35,14 +35,15 @@ jobs:
         working-directory: android-tv
         run: chmod +x gradlew && ./gradlew assembleDebug --no-daemon
       - name: Sample clip
-        run: brew install ffmpeg
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
       - name: Capture screens
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 30
-          target: google_apis
-          arch: arm64-v8a
+          api-level: 28
+          target: default
+          arch: x86_64
           profile: tv_720p
+          emulator-build: 8420304
           disable-animations: true
           emulator-boot-timeout: 600
           emulator-options: -no-window -no-snapshot -no-audio -no-boot-anim -gpu swiftshader_indirect
