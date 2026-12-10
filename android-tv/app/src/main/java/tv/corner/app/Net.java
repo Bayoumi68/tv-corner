@@ -28,8 +28,11 @@ public final class Net {
     public static OkHttpClient client() {
         if (client == null) {
             client = new OkHttpClient.Builder()
-                    .connectTimeout(20, TimeUnit.SECONDS)
-                    .readTimeout(60, TimeUnit.SECONDS)
+                    .connectTimeout(10, TimeUnit.SECONDS)
+                    .readTimeout(20, TimeUnit.SECONDS)
+                    .writeTimeout(10, TimeUnit.SECONDS)
+                    .callTimeout(30, TimeUnit.SECONDS)
+                    .retryOnConnectionFailure(false)
                     .followRedirects(true)
                     .followSslRedirects(true)
                     .build();

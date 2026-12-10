@@ -1,9 +1,14 @@
 package tv.corner.app;
 
 import android.content.Context;
+import android.util.JsonReader;
+import android.util.JsonToken;
+import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.io.InputStreamReader;
 import java.net.URLEncoder;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -16,7 +21,7 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 public final class Catalog {
-    public static final int CAP = 5000;
+    private static final long TTL_MS = 18L * 60L * 60L * 1000L;
 
     public interface Progress {
         void onProgress(long read, long total);
@@ -118,26 +123,74 @@ public final class Catalog {
     public static Catalog loadSection(Context context, Store store, String section, boolean force) throws Exception {
         File cache = new File(context.getFilesDir(), "posters-" + section + ".json");
         String source = sourceKey(store);
-        if (!force && cache.isFile() && cache.length() > 2) {
-            try {
-                return fromCache(readFile(cache), source);
-            } catch (Exception ignored) {
-            }
+        Catalog saved = readSaved(cache, source, store);
+        boolean fresh = saved != null && System.currentTimeMillis() - cache.lastModified() < TTL_MS;
+        if (!force && fresh) return saved;
+        try {
+            Catalog loaded = fetchSection(store, section);
+            Catalog stamped = new Catalog(loaded.channels, loaded.title, false, source);
+            writeFile(cache, toCache(stamped, store));
+            return stamped;
+        } catch (Exception error) {
+            if (saved != null) return saved;
+            throw error;
         }
-        Catalog fresh = fetchSection(store, section);
-        Catalog stamped = new Catalog(fresh.channels, fresh.title, fresh.truncated, source);
-        writeFile(cache, toCache(stamped));
-        return stamped;
     }
 
     public static List<Channel> cached(Context context, String section) {
         File cache = new File(context.getFilesDir(), "posters-" + section + ".json");
         if (!cache.isFile() || cache.length() < 3) return new ArrayList<Channel>();
         try {
-            return fromCache(readFile(cache), null).channels;
+            return fromCache(readFile(cache), null, Store.load(context)).channels;
         } catch (Exception error) {
             return new ArrayList<Channel>();
         }
+    }
+
+    private static Catalog readSaved(File cache, String source, Store store) {
+        if (!cache.isFile() || cache.length() < 3) return null;
+        try {
+            return fromCache(readFile(cache), source, store);
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
+    public static String hide(Store store, String url) {
+        if (url == null) return "";
+        if (store == null || store.password == null || store.password.length() == 0) return url;
+        String secret = enc(store.password);
+        String out = url.replace("/" + secret + "/", "/{pass}/");
+        if (!secret.equals(store.password)) out = out.replace("/" + store.password + "/", "/{pass}/");
+        return out.replace("password=" + secret, "password={pass}");
+    }
+
+    public static String expose(Store store, String url) {
+        if (url == null) return "";
+        if (store == null || store.password == null) return url;
+        String secret = enc(store.password);
+        if (url.contains("/{pass}/") || url.contains("password={pass}")) {
+            return url.replace("/{pass}/", "/" + secret + "/").replace("password={pass}", "password=" + secret);
+        }
+        return swapXtreamPassword(url, store.username, secret);
+    }
+
+    private static String swapXtreamPassword(String url, String user, String secret) {
+        String[] markers = new String[] { "/live/", "/movie/", "/series/" };
+        String encUser = enc(user == null ? "" : user);
+        for (int m = 0; m < markers.length; m++) {
+            int at = url.indexOf(markers[m]);
+            if (at < 0) continue;
+            int userStart = at + markers[m].length();
+            int userEnd = url.indexOf('/', userStart);
+            if (userEnd < 0) continue;
+            int passEnd = url.indexOf('/', userEnd + 1);
+            if (passEnd < 0) continue;
+            String pathUser = url.substring(userStart, userEnd);
+            if (user != null && user.length() > 0 && !pathUser.equals(user) && !pathUser.equals(encUser)) continue;
+            return url.substring(0, userEnd + 1) + secret + url.substring(passEnd);
+        }
+        return url;
     }
 
     public static List<Channel> seriesEpisodes(Store store, String seriesId) throws Exception {
@@ -207,7 +260,7 @@ public final class Catalog {
             Catalog main = loadM3u(store.m3u);
             List<Channel> all = new ArrayList<Channel>(main.channels);
             appendPlaylists(store, all);
-            return new Catalog(all, main.title, all.size() >= CAP);
+            return new Catalog(all, main.title, false);
         }
         String panel = serverBase(store.server);
         JSONObject info = new JSONObject(get(api(panel, store.username, store.password, null)));
@@ -223,25 +276,25 @@ public final class Catalog {
         List<Channel> channels = new ArrayList<Channel>();
         if ("live".equals(section)) {
             Map<String, String> groups = categories(get(api(panel, store.username, store.password, "get_live_categories")));
-            addLive(channels, get(api(panel, store.username, store.password, "get_live_streams")), groups, origin, store.username, store.password);
+            addLive(channels, readRows(api(panel, store.username, store.password, "get_live_streams")), groups, origin, store.username, store.password);
         } else if ("vod".equals(section)) {
             Map<String, String> groups = categories(get(api(panel, store.username, store.password, "get_vod_categories")));
-            addVod(channels, get(api(panel, store.username, store.password, "get_vod_streams")), groups, origin, store.username, store.password);
+            addVod(channels, readRows(api(panel, store.username, store.password, "get_vod_streams")), groups, origin, store.username, store.password);
         } else {
             Map<String, String> groups = categories(get(api(panel, store.username, store.password, "get_series_categories")));
-            addSeries(channels, get(api(panel, store.username, store.password, "get_series")), groups, origin);
+            addSeries(channels, readRows(api(panel, store.username, store.password, "get_series")), groups, origin);
         }
         if ("live".equals(section)) appendPlaylists(store, channels);
         if (channels.isEmpty()) throw new Exception("This section is empty");
         String title = "Server";
         HttpUrl panelUrl = HttpUrl.parse(panel);
         if (panelUrl != null && panelUrl.host() != null) title = panelUrl.host();
-        return new Catalog(channels, title, channels.size() >= CAP);
+        return new Catalog(channels, title, false);
     }
 
-    private static void addSeries(List<Channel> out, String json, Map<String, String> groups, String origin) {
-        for (JSONObject row : ordered(json, groups)) {
-            if (out.size() >= CAP || row.isNull("series_id")) continue;
+    private static void addSeries(List<Channel> out, List<JSONObject> rows, Map<String, String> groups, String origin) {
+        for (JSONObject row : ordered(rows, groups)) {
+            if (row.isNull("series_id")) continue;
             String id = String.valueOf(row.opt("series_id"));
             Channel channel = new Channel("series:" + id, row.optString("name"), groupName(groups, row, "Series"), "", out.size() + 1, picture(row, origin));
             readDetails(channel, row);
@@ -249,7 +302,7 @@ public final class Catalog {
         }
     }
 
-    private static String toCache(Catalog catalog) {
+    private static String toCache(Catalog catalog, Store store) {
         JSONArray rows = new JSONArray();
         for (Channel channel : catalog.channels) {
             JSONObject row = new JSONObject();
@@ -257,7 +310,7 @@ public final class Catalog {
                 row.put("id", channel.id);
                 row.put("name", channel.name);
                 row.put("group", channel.group);
-                row.put("url", channel.url);
+                row.put("url", hide(store, channel.url));
                 row.put("number", channel.number);
                 row.put("icon", channel.icon);
                 row.put("plot", channel.plot);
@@ -279,7 +332,7 @@ public final class Catalog {
         return root.toString();
     }
 
-    private static Catalog fromCache(String json, String expected) throws Exception {
+    private static Catalog fromCache(String json, String expected, Store store) throws Exception {
         JSONObject root = new JSONObject(json);
         if (expected != null && !expected.equals(root.optString("source"))) throw new Exception("stale cache");
         JSONArray rows = root.optJSONArray("channels");
@@ -288,7 +341,7 @@ public final class Catalog {
             for (int i = 0; i < rows.length(); i++) {
                 JSONObject row = rows.optJSONObject(i);
                 if (row == null) continue;
-                Channel channel = new Channel(row.optString("id"), row.optString("name"), row.optString("group"), row.optString("url"), row.optInt("number"), row.optString("icon"));
+                Channel channel = new Channel(row.optString("id"), row.optString("name"), row.optString("group"), expose(store, row.optString("url")), row.optInt("number"), row.optString("icon"));
                 channel.plot = row.optString("plot", "");
                 channel.cast = row.optString("cast", "");
                 channel.date = row.optString("date", "");
@@ -323,7 +376,6 @@ public final class Catalog {
             if (used.contains(name)) name = name + " · playlist";
             used.add(name);
             for (Channel channel : extra.channels) {
-                if (channels.size() >= CAP) return;
                 channels.add(new Channel("extra:" + path.hashCode() + ":" + channel.number, channel.name, name, channel.url, channel.number, channel.icon));
             }
         }
@@ -391,26 +443,26 @@ public final class Catalog {
     public static Catalog loadM3u(String raw) throws Exception {
         String target = raw == null ? "" : raw.trim();
         if (target.isEmpty()) throw new Exception("Paste the playlist link");
-        String text;
         String title = "Playlist";
+        List<Channel> channels;
         if (target.startsWith("/")) {
             File file = new File(target);
             if (!file.isFile()) throw new Exception("Could not read that playlist");
-            if (file.length() > 8000000) throw new Exception("That playlist is too large");
-            text = readFile(file);
             title = file.getName();
+            BufferedReader reader = new BufferedReader(new InputStreamReader(new FileInputStream(file), "UTF-8"));
+            try {
+                channels = parseM3u(reader);
+            } finally {
+                reader.close();
+            }
         } else {
             if (!target.startsWith("http://") && !target.startsWith("https://")) target = "http://" + target;
-            text = get(target);
             HttpUrl url = HttpUrl.parse(target);
             if (url != null && url.host() != null) title = url.host();
+            channels = readM3u(target);
         }
-        if (!text.contains("#EXTM3U") && !text.contains("#EXTINF")) {
-            throw new Exception("That file is not a channel list");
-        }
-        List<Channel> channels = parseM3u(text);
         if (channels.isEmpty()) throw new Exception("The playlist is empty");
-        return new Catalog(channels, title, channels.size() >= CAP);
+        return new Catalog(channels, title, false);
     }
 
     private static Catalog pullApi(String panel, String user, String pass) throws Exception {
@@ -429,18 +481,17 @@ public final class Catalog {
         Map<String, String> liveMap = categories(get(api(panel, user, pass, "get_live_categories")));
         Map<String, String> vodMap = categories(get(api(panel, user, pass, "get_vod_categories")));
         List<Channel> channels = new ArrayList<Channel>();
-        addLive(channels, get(api(panel, user, pass, "get_live_streams")), liveMap, origin, user, pass);
-        addVod(channels, get(api(panel, user, pass, "get_vod_streams")), vodMap, origin, user, pass);
+        addLive(channels, readRows(api(panel, user, pass, "get_live_streams")), liveMap, origin, user, pass);
+        addVod(channels, readRows(api(panel, user, pass, "get_vod_streams")), vodMap, origin, user, pass);
         if (channels.isEmpty()) throw new Exception("The server returned no channels");
         String title = "Server";
         HttpUrl panelUrl = HttpUrl.parse(panel);
         if (panelUrl != null && panelUrl.host() != null) title = panelUrl.host();
-        return new Catalog(channels, title, channels.size() >= CAP);
+        return new Catalog(channels, title, false);
     }
 
-    private static void addLive(List<Channel> out, String json, Map<String, String> groups, String origin, String user, String pass) {
-        for (JSONObject row : ordered(json, groups)) {
-            if (out.size() >= CAP) return;
+    private static void addLive(List<Channel> out, List<JSONObject> rows, Map<String, String> groups, String origin, String user, String pass) {
+        for (JSONObject row : ordered(rows, groups)) {
             String id = String.valueOf(row.opt("stream_id"));
             String group = groupName(groups, row, "Uncategorized");
             int number = row.has("num") ? row.optInt("num", out.size() + 1) : out.size() + 1;
@@ -451,9 +502,8 @@ public final class Catalog {
         }
     }
 
-    private static void addVod(List<Channel> out, String json, Map<String, String> groups, String origin, String user, String pass) {
-        for (JSONObject row : ordered(json, groups)) {
-            if (out.size() >= CAP) return;
+    private static void addVod(List<Channel> out, List<JSONObject> rows, Map<String, String> groups, String origin, String user, String pass) {
+        for (JSONObject row : ordered(rows, groups)) {
             String id = String.valueOf(row.opt("stream_id"));
             String ext = row.optString("container_extension", "mp4").toLowerCase().replaceAll("[^a-z0-9]", "");
             if (ext.isEmpty()) ext = "mp4";
@@ -545,13 +595,12 @@ public final class Catalog {
         return groups.containsKey(key) ? groups.get(key) : fallback;
     }
 
-    private static List<JSONObject> ordered(String json, Map<String, String> groups) {
-        JSONArray rows = array(json);
+    private static List<JSONObject> ordered(List<JSONObject> rows, Map<String, String> groups) {
         Map<String, List<JSONObject>> buckets = new java.util.LinkedHashMap<String, List<JSONObject>>();
         for (String id : groups.keySet()) buckets.put(id, new ArrayList<JSONObject>());
         List<JSONObject> other = new ArrayList<JSONObject>();
-        for (int i = 0; i < rows.length(); i++) {
-            JSONObject row = rows.optJSONObject(i);
+        for (int i = 0; i < rows.size(); i++) {
+            JSONObject row = rows.get(i);
             if (row == null) continue;
             if (row.isNull("stream_id") && row.isNull("series_id")) continue;
             String cat = String.valueOf(row.opt("category_id"));
@@ -605,20 +654,20 @@ public final class Catalog {
         return b.build().toString();
     }
 
-    private static List<Channel> parseM3u(String text) {
-        String[] lines = text.split("\\r?\\n");
+    private static List<Channel> parseM3u(BufferedReader lines) throws Exception {
         List<Channel> channels = new ArrayList<Channel>();
         String name = null;
         String group = "Uncategorized";
         String logo = "";
-        for (String line : lines) {
+        boolean header = false;
+        String line;
+        while ((line = lines.readLine()) != null) {
             String trimmed = line.trim();
             if (trimmed.isEmpty()) continue;
+            if (trimmed.startsWith("#EXTM3U") || trimmed.startsWith("#EXTINF")) header = true;
             if (trimmed.startsWith("#EXTINF")) {
-                group = "Uncategorized";
-                logo = quoted(trimmed, "group-title");
-                if (logo.length() > 0) group = logo;
-                else group = "Uncategorized";
+                group = quoted(trimmed, "group-title");
+                if (group.length() == 0) group = "Uncategorized";
                 logo = quoted(trimmed, "tvg-logo");
                 int comma = trimmed.lastIndexOf(',');
                 name = comma >= 0 ? trimmed.substring(comma + 1).trim() : "Untitled";
@@ -634,8 +683,8 @@ public final class Catalog {
             channels.add(new Channel("m3u:" + stream.hashCode(), name, group, stream, channels.size() + 1, logo));
             name = null;
             logo = "";
-            if (channels.size() >= CAP) break;
         }
+        if (!header && channels.isEmpty()) throw new Exception("That file is not a channel list");
         return channels;
     }
 
@@ -662,44 +711,117 @@ public final class Catalog {
     }
 
     private static String get(String url) throws Exception {
+        Response response = open(url);
+        try {
+            okhttp3.ResponseBody body = response.body();
+            long total = body.contentLength();
+            InputStream in = body.byteStream();
+            java.io.ByteArrayOutputStream buf = new java.io.ByteArrayOutputStream();
+            byte[] chunk = new byte[8192];
+            long read = 0;
+            int n;
+            while ((n = in.read(chunk)) >= 0) {
+                buf.write(chunk, 0, n);
+                read += n;
+                if (progress != null) progress.onProgress(read, total);
+            }
+            return new String(buf.toByteArray(), "UTF-8");
+        } finally {
+            response.close();
+        }
+    }
+
+    private static List<JSONObject> readRows(String url) throws Exception {
+        Response response = open(url);
+        try {
+            JsonReader reader = new JsonReader(new InputStreamReader(response.body().byteStream(), "UTF-8"));
+            reader.setLenient(true);
+            List<JSONObject> rows = new ArrayList<JSONObject>();
+            if (reader.peek() == JsonToken.BEGIN_ARRAY) {
+                reader.beginArray();
+                while (reader.hasNext()) rows.add(readObject(reader));
+                reader.endArray();
+            }
+            reader.close();
+            return rows;
+        } finally {
+            response.close();
+        }
+    }
+
+    private static List<Channel> readM3u(String url) throws Exception {
+        Response response = open(url);
+        try {
+            BufferedReader reader = new BufferedReader(new InputStreamReader(response.body().byteStream(), "UTF-8"));
+            return parseM3u(reader);
+        } finally {
+            response.close();
+        }
+    }
+
+    private static Response open(String url) throws Exception {
         Exception last = null;
-        for (String agent : Net.AGENTS) {
-            Request request = new Request.Builder().url(url).header("User-Agent", agent).header("Accept", "*/*").build();
+        for (int i = 0; i < Net.AGENTS.length; i++) {
+            Request request = new Request.Builder().url(url).header("User-Agent", Net.AGENTS[i]).header("Accept", "*/*").build();
             Response response = null;
             try {
                 response = Net.client().newCall(request).execute();
                 int code = response.code();
-                if (code == 403 || code == 401) {
+                if (code == 401 || code == 403) {
                     last = new Exception("The server refused the connection. Check the address, username, and password.");
+                    response.close();
                     continue;
                 }
                 if (!response.isSuccessful() || response.body() == null) {
+                    response.close();
                     throw new Exception("The server responded with " + code);
                 }
-                okhttp3.ResponseBody body = response.body();
-                long total = body.contentLength();
-                java.io.InputStream in = body.byteStream();
-                java.io.ByteArrayOutputStream buf = new java.io.ByteArrayOutputStream();
-                byte[] chunk = new byte[8192];
-                long read = 0;
-                int n;
-                while ((n = in.read(chunk)) >= 0) {
-                    if (read + n > 8000000) throw new Exception("The server response is too large");
-                    buf.write(chunk, 0, n);
-                    read += n;
-                    if (progress != null) progress.onProgress(read, total);
-                }
-                return new String(buf.toByteArray(), "UTF-8");
+                return response;
             } catch (Exception error) {
+                if (response != null) response.close();
                 String message = error.getMessage() == null ? "" : error.getMessage();
                 if (message.startsWith("The server")) throw error;
                 last = error;
-            } finally {
-                if (response != null) response.close();
+                break;
             }
         }
         if (last != null && last.getMessage() != null) throw last;
         throw new Exception("Could not reach the server");
+    }
+
+    private static JSONObject readObject(JsonReader reader) throws Exception {
+        JSONObject obj = new JSONObject();
+        reader.beginObject();
+        while (reader.hasNext()) obj.put(reader.nextName(), readValue(reader));
+        reader.endObject();
+        return obj;
+    }
+
+    private static Object readValue(JsonReader reader) throws Exception {
+        JsonToken token = reader.peek();
+        if (token == JsonToken.BEGIN_OBJECT) return readObject(reader);
+        if (token == JsonToken.BEGIN_ARRAY) {
+            JSONArray array = new JSONArray();
+            reader.beginArray();
+            while (reader.hasNext()) array.put(readValue(reader));
+            reader.endArray();
+            return array;
+        }
+        if (token == JsonToken.STRING) return reader.nextString();
+        if (token == JsonToken.BOOLEAN) return reader.nextBoolean() ? Boolean.TRUE : Boolean.FALSE;
+        if (token == JsonToken.NULL) {
+            reader.nextNull();
+            return JSONObject.NULL;
+        }
+        if (token == JsonToken.NUMBER) {
+            double number = reader.nextDouble();
+            if (number == Math.rint(number) && !Double.isInfinite(number) && Math.abs(number) < 1e15d) {
+                return Long.valueOf((long) number);
+            }
+            return Double.valueOf(number);
+        }
+        reader.skipValue();
+        return JSONObject.NULL;
     }
 
     private static String enc(String value) {

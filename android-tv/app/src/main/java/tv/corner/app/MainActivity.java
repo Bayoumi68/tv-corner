@@ -352,7 +352,19 @@ public class MainActivity extends Activity {
         }
     };
 
+    private boolean usbAutomatic;
+
     private void tryUsb(final boolean automatic) {
+        if (automatic && store.saved()) {
+            showHome();
+            return;
+        }
+        if (Build.VERSION.SDK_INT >= 23 && checkSelfPermission(android.Manifest.permission.READ_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
+            usbAutomatic = automatic;
+            if (!automatic) connectError.setText("Allow storage access, then try Read USB again.");
+            requestPermissions(new String[] { android.Manifest.permission.READ_EXTERNAL_STORAGE }, 17);
+            return;
+        }
         if (!automatic) connectError.setText("Looking for tvcorner.txt…");
         new Thread(new Runnable() {
             @Override
@@ -429,6 +441,16 @@ public class MainActivity extends Activity {
     @Override
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] results) {
         super.onRequestPermissionsResult(requestCode, permissions, results);
+        if (requestCode == 17) {
+            boolean granted = results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED;
+            if (granted) tryUsb(usbAutomatic);
+            else if (usbAutomatic && store.saved()) showHome();
+            else {
+                connectError.setText("Storage access was denied, so the USB stick cannot be read.");
+                showConnect();
+            }
+            return;
+        }
         if (requestCode == 21 && filePick.getVisibility() == View.VISIBLE) {
             if ("manage".equals(pickMode)) showManager();
             else showPicker();

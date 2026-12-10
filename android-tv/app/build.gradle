@@ -10,9 +10,29 @@ android {
         applicationId "tv.corner.app"
         minSdk 19
         targetSdk 28
-        versionCode 39
-        versionName "3.18"
+        versionCode 40
+        versionName "3.19"
         multiDexEnabled true
+    }
+
+    signingConfigs {
+        // Committed so CI debug APKs keep one certificate and can update each
+        // other. Passwords are the public Android debug defaults. v1 stays on
+        // because Android 4.4 only understands JAR signing.
+        debug {
+            storeFile rootProject.file("debug.keystore")
+            storePassword "android"
+            keyAlias "androiddebugkey"
+            keyPassword "android"
+            enableV1Signing true
+            enableV2Signing true
+        }
+    }
+
+    buildTypes {
+        debug {
+            signingConfig signingConfigs.debug
+        }
     }
 
     compileOptions {

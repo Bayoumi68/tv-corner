@@ -5,24 +5,56 @@ import android.graphics.BitmapFactory;
 import android.widget.ImageView;
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
+import java.util.ArrayDeque;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 import okhttp3.Request;
 import okhttp3.Response;
 
 public final class Thumbs {
-    private static final ExecutorService POOL = Executors.newFixedThreadPool(2);
-    private static final Map<String, Bitmap> CACHE = Collections.synchronizedMap(new LinkedHashMap<String, Bitmap>(64, 0.75f, true) {
+    private static final int QUEUE_CAP = 12;
+    private static final ArrayDeque<Runnable> QUEUE = new ArrayDeque<Runnable>();
+    private static final Map<String, Bitmap> CACHE = Collections.synchronizedMap(new LinkedHashMap<String, Bitmap>(32, 0.75f, true) {
         @Override
         protected boolean removeEldestEntry(Map.Entry<String, Bitmap> eldest) {
-            return size() > 80;
+            return size() > 36;
         }
     });
 
+    static {
+        Thread worker = new Thread(new Runnable() {
+            @Override
+            public void run() {
+                while (true) {
+                    Runnable job;
+                    synchronized (QUEUE) {
+                        while (QUEUE.isEmpty()) {
+                            try {
+                                QUEUE.wait();
+                            } catch (InterruptedException ignored) {
+                                return;
+                            }
+                        }
+                        job = QUEUE.removeLast();
+                    }
+                    try {
+                        job.run();
+                    } catch (OutOfMemoryError oom) {
+                        trim();
+                    }
+                }
+            }
+        }, "thumbs");
+        worker.setDaemon(true);
+        worker.start();
+    }
+
     private Thumbs() {}
+
+    public static void trim() {
+        CACHE.clear();
+    }
 
     public static void load(final ImageView view, final String url) {
         view.setImageDrawable(null);
@@ -33,10 +65,17 @@ public final class Thumbs {
             view.setImageBitmap(cached);
             return;
         }
-        POOL.execute(new Runnable() {
+        enqueue(new Runnable() {
             @Override
             public void run() {
-                final Bitmap bitmap = fetch(url);
+                if (!url.equals(view.getTag())) return;
+                final Bitmap bitmap;
+                try {
+                    bitmap = fetch(url);
+                } catch (OutOfMemoryError oom) {
+                    trim();
+                    return;
+                }
                 if (bitmap == null) return;
                 CACHE.put(url, bitmap);
                 view.post(new Runnable() {
@@ -47,6 +86,14 @@ public final class Thumbs {
                 });
             }
         });
+    }
+
+    private static void enqueue(Runnable job) {
+        synchronized (QUEUE) {
+            while (QUEUE.size() >= QUEUE_CAP) QUEUE.removeFirst();
+            QUEUE.addLast(job);
+            QUEUE.notifyAll();
+        }
     }
 
     private static Bitmap fetch(String url) {
@@ -73,7 +120,11 @@ public final class Thumbs {
             while (bounds.outWidth / sample > 180 || bounds.outHeight / sample > 260) sample *= 2;
             BitmapFactory.Options opts = new BitmapFactory.Options();
             opts.inSampleSize = sample;
+            opts.inPreferredConfig = Bitmap.Config.RGB_565;
             return BitmapFactory.decodeByteArray(data, 0, data.length, opts);
+        } catch (OutOfMemoryError oom) {
+            trim();
+            return null;
         } catch (Exception error) {
             return null;
         } finally {

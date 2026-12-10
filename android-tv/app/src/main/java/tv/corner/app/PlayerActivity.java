@@ -47,6 +47,8 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback {
     private long watchStarted;
     private String failReason = "Could not open this video";
     private boolean timedOut;
+    private boolean began;
+    private int reconnects;
     private int nextSeconds;
     private boolean listBuilt;
     private View listPanel;
@@ -283,12 +285,18 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback {
     private void queueTries(String url) {
         tries.clear();
         index = 0;
-        List<String> found = new ArrayList<String>();
-        if (url.contains("/live/") && url.endsWith(".m3u8")) found.add(url.substring(0, url.length() - 5) + ".ts");
-        found.add(url);
-        for (String candidate : found) {
-            for (String agent : Net.AGENTS) tries.add(new String[] { candidate, agent });
+        began = false;
+        reconnects = 0;
+        String primary = url;
+        String fallback = null;
+        if (url.contains("/live/") && url.endsWith(".m3u8")) {
+            fallback = url.substring(0, url.length() - 5) + ".ts";
+        } else if (url.contains("/live/") && url.endsWith(".ts")) {
+            primary = url.substring(0, url.length() - 3) + ".m3u8";
+            fallback = url;
         }
+        tries.add(new String[] { primary, Net.AGENTS[0] });
+        if (fallback != null) tries.add(new String[] { fallback, Net.AGENTS[0] });
     }
 
     private void openNext() {
@@ -314,6 +322,7 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback {
             @Override
             public void onPrepared(MediaPlayer mp) {
                 ready = true;
+                began = true;
                 playingUrl = attempt[0];
                 handler.removeCallbacks(giveUp);
                 message.setVisibility(View.GONE);
@@ -323,7 +332,7 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback {
                             : MediaPlayer.VIDEO_SCALING_MODE_SCALE_TO_FIT);
                 } catch (Exception ignored) {
                 }
-                if (resumeAt > 20000 && !channelId.startsWith("live:")) {
+                if (resumeAt > 20000 && reconnects == 0 && !channelId.startsWith("live:")) {
                     paused = true;
                     paintPause();
                     TextView label = findViewById(R.id.resume_label);
@@ -331,7 +340,14 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback {
                     resumePanel.setVisibility(View.VISIBLE);
                     findViewById(R.id.resume_continue).requestFocus();
                 } else {
-                    resumeAt = 0;
+                    int keep = resumeAt;
+                    if (reconnects == 0) resumeAt = 0;
+                    if (reconnects > 0 && keep > 0 && !channelId.startsWith("live:")) {
+                        try {
+                            mp.seekTo(keep);
+                        } catch (Exception ignored) {
+                        }
+                    }
                     mp.start();
                     markPlaying();
                     paused = false;
@@ -349,6 +365,20 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback {
                 if (!channelId.startsWith("live:") && playIndex + 1 < ids.size()) offerNext();
             }
         });
+        player.setOnInfoListener(new MediaPlayer.OnInfoListener() {
+            @Override
+            public boolean onInfo(MediaPlayer mp, int what, int extra) {
+                if (what == MediaPlayer.MEDIA_INFO_BUFFERING_START) {
+                    began = true;
+                    message.setText("Buffering…");
+                    message.setVisibility(View.VISIBLE);
+                } else if (what == MediaPlayer.MEDIA_INFO_BUFFERING_END) {
+                    began = true;
+                    if (ready) message.setVisibility(View.GONE);
+                }
+                return false;
+            }
+        });
         player.setOnErrorListener(new MediaPlayer.OnErrorListener() {
             @Override
             public boolean onError(MediaPlayer mp, int what, int extra) {
@@ -356,6 +386,23 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback {
                 failReason = what == MediaPlayer.MEDIA_ERROR_UNSUPPORTED
                         ? "This TV cannot play this video"
                         : "The server did not send a playable stream";
+                if (began && reconnects < 2) {
+                    reconnects += 1;
+                    if (!channelId.startsWith("live:")) {
+                        try {
+                            if (player != null) resumeAt = player.getCurrentPosition();
+                        } catch (Exception ignored) {
+                        }
+                    }
+                    handler.postDelayed(new Runnable() {
+                        @Override
+                        public void run() {
+                            if (index > 0) index -= 1;
+                            openNext();
+                        }
+                    }, 1200L * reconnects);
+                    return true;
+                }
                 handler.post(new Runnable() {
                     @Override
                     public void run() {
@@ -372,7 +419,7 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback {
             headers.put("User-Agent", attempt[1]);
             player.setDataSource(this, Uri.parse(target), headers);
             player.prepareAsync();
-            handler.postDelayed(giveUp, 20000);
+            handler.postDelayed(giveUp, 12000);
         } catch (Exception error) {
             failReason = "This TV cannot open that link";
             openNext();
