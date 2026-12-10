@@ -11,10 +11,23 @@ These are from the 3.20 build on a 720p television emulator. The list is a local
 <p>
 <img src="docs/screenshots/connect.png" width="420" alt="Connect screen">
 <img src="docs/screenshots/home.png" width="420" alt="Home screen">
-<img src="docs/screenshots/live-groups.png" width="420" alt="Live TV groups">
 </p>
 
-Sign in, the home screen (the version sits in the bottom-right corner), and the Live TV groups.
+Sign in, and the home screen. The version sits in the bottom-right corner.
+
+<p>
+<img src="docs/screenshots/live-groups.png" width="420" alt="Live TV groups">
+<img src="docs/screenshots/live-channels.png" width="420" alt="Channel rows">
+</p>
+
+Live TV groups, then the channel rows with their logos.
+
+<p>
+<img src="docs/screenshots/search-keyboard.png" width="420" alt="On-screen keyboard">
+<img src="docs/screenshots/favorites.png" width="420" alt="Favorites">
+</p>
+
+The on-screen keyboard, and Favorites. This sample pass did not leave a title saved, so the favorites list is empty.
 
 ## What you can do
 
