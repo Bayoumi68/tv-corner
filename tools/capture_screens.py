@@ -266,6 +266,17 @@ def seek_focus(fragment, directions, limit=16):
     return fragment in label(focused(ui_root()))
 
 
+def step(name, fn):
+    try:
+        fn()
+    except Exception as error:
+        print("STEP FAILED", name, error)
+        try:
+            shot(name + "-failed")
+        except Exception as shot_error:
+            print("shot failed", shot_error)
+
+
 def main():
     make_clip()
     serve()
@@ -276,109 +287,90 @@ def main():
     adb("shell", "pm", "grant", PKG, "android.permission.READ_EXTERNAL_STORAGE", check=False)
     adb("push", "/tmp/sample.m3u", "/sdcard/sample.m3u")
     launch()
-    wait_for("Open playlist")
+    wait_for("Choose M3U file")
     shot("01-connect")
 
-    # File picker, then back. The sample list itself is loaded from the local URL.
-    seek_focus("Choose M3U file", ["KEYCODE_DPAD_UP"])
-    ok()
-    time.sleep(1.2)
-    shot("02-file-picker")
-    key("KEYCODE_BACK", 0.6)
-    wait_for("Open playlist")
+    def file_picker():
+        seek_focus("Choose M3U file", ["KEYCODE_DPAD_UP"])
+        ok()
+        time.sleep(1.5)
+        shot("02-file-picker")
+        key("KEYCODE_BACK", 0.6)
 
-    seek_focus("http://", ["KEYCODE_DPAD_DOWN"])
-    # Clear any hint focus and type the local playlist. Characters that
-    # `input text` cannot send are percent-escaped the way adb expects.
-    typed = (
-        "http\\://10.0.2.2\\:8765/sample.m3u"
-    )
-    adb("shell", "input", "text", typed)
-    time.sleep(0.4)
-    seek_focus("Open playlist", ["KEYCODE_DPAD_DOWN"])
-    ok()
-    try:
-        wait_for("Live TV", 20)
-    except RuntimeError:
-        print("URL entry did not open home; writing the sample account and restarting")
+    step("file-picker", file_picker)
+
+    def home_and_live():
         write_prefs("m3u", m3u=BASE + "/sample.m3u")
         launch()
-        wait_for("Live TV", 20)
-    shot("03-home")
-
-    # Live TV is the focused tile.
-    ok()
-    wait_for("Sample News", 30)
-    shot("04-live-groups")
-    seek_focus("Sample News", ["KEYCODE_DPAD_DOWN", "KEYCODE_DPAD_UP"])
-    ok()
-    time.sleep(0.8)
-    shot("05-live-channels")
-
-    # Search keyboard sits on the section toolbar.
-    key("KEYCODE_BACK", 0.5)
-    # Move toward the toolbar Search button: left/up from the list.
-    seek_focus("Search", ["KEYCODE_DPAD_UP", "KEYCODE_DPAD_LEFT", "KEYCODE_DPAD_RIGHT"])
-    if "Search" in label(focused(ui_root())):
+        wait_for("v3.20", 25)
+        shot("03-home")
         ok()
-        time.sleep(0.6)
-    shot("06-search-keyboard")
-    key("KEYCODE_BACK", 0.4)
-
-    # Favorite the focused title, then open Favorites from home.
-    seek_focus("Sample", ["KEYCODE_DPAD_RIGHT", "KEYCODE_DPAD_DOWN"])
-    adb("shell", "input", "keyevent", "--longpress", "KEYCODE_DPAD_CENTER", check=False)
-    time.sleep(0.8)
-    key("KEYCODE_BACK", 0.5)
-    key("KEYCODE_BACK", 0.5)
-    wait_for("Favorites", 15)
-    seek_focus("Favorites", ["KEYCODE_DPAD_DOWN", "KEYCODE_DPAD_RIGHT"])
-    ok()
-    time.sleep(1.5)
-    shot("07-favorites")
-    key("KEYCODE_BACK", 0.5)
-
-    # Movies and series need the Xtream-shaped local sample. An M3U login
-    # only fills Live TV.
-    write_prefs("xtream", server="%s:%d" % (HOST, PORT), username="demo", password="demo")
-    launch()
-    wait_for("Movies", 15)
-    seek_focus("Movies", ["KEYCODE_DPAD_RIGHT", "KEYCODE_DPAD_DOWN"])
-    ok()
-    wait_for("Sample Movie", 30)
-    shot("08-movies")
-    seek_focus("Sample Films", ["KEYCODE_DPAD_DOWN"])
-    ok()
-    time.sleep(0.8)
-    shot("09-movie-details")
-    key("KEYCODE_BACK", 0.4)
-    key("KEYCODE_BACK", 0.5)
-    wait_for("Series", 12)
-    seek_focus("Series", ["KEYCODE_DPAD_DOWN", "KEYCODE_DPAD_LEFT", "KEYCODE_DPAD_RIGHT"])
-    ok()
-    wait_for("Harbor", 30)
-    shot("10-series")
-    seek_focus("Sample Shows", ["KEYCODE_DPAD_DOWN"])
-    ok()
-    time.sleep(0.6)
-    seek_focus("Harbor", ["KEYCODE_DPAD_RIGHT", "KEYCODE_DPAD_DOWN"])
-    ok()
-    time.sleep(1.2)
-    shot("11-seasons")
-
-    # Player from a season episode, or from live if that did not open.
-    seek_focus("First Lamp", ["KEYCODE_DPAD_RIGHT", "KEYCODE_DPAD_DOWN"])
-    if "Lamp" in label(focused(ui_root())) or "Season" in screen_text(ui_root()):
-        # Open the season, then the episode.
-        if "Season" in label(focused(ui_root())):
+        wait_for("Sample News", 40)
+        shot("04-live-groups")
+        seek_focus("Sample News", ["KEYCODE_DPAD_DOWN"])
+        ok()
+        time.sleep(1.0)
+        shot("05-live-channels")
+        seek_focus("Search", ["KEYCODE_DPAD_UP", "KEYCODE_DPAD_LEFT"])
+        if "Search" in label(focused(ui_root())):
             ok()
             time.sleep(0.8)
-            shot("11-seasons")
-            seek_focus("Lamp", ["KEYCODE_DPAD_RIGHT", "KEYCODE_DPAD_DOWN"])
+        shot("06-search-keyboard")
+        key("KEYCODE_BACK", 0.4)
+        seek_focus("Sample", ["KEYCODE_DPAD_RIGHT", "KEYCODE_DPAD_DOWN"])
+        adb("shell", "input", "keyevent", "--longpress", "KEYCODE_DPAD_CENTER", check=False)
+        time.sleep(0.8)
+
+    step("live", home_and_live)
+
+    def favorites():
+        key("KEYCODE_BACK", 0.5)
+        key("KEYCODE_BACK", 0.5)
+        wait_for("Favorites", 15)
+        seek_focus("Favorites", ["KEYCODE_DPAD_DOWN", "KEYCODE_DPAD_RIGHT"])
         ok()
-    time.sleep(3.5)
-    shot("12-player")
-    print("done")
+        time.sleep(1.5)
+        shot("07-favorites")
+
+    step("favorites", favorites)
+
+    def movies_and_series():
+        write_prefs("xtream", server="%s:%d" % (HOST, PORT), username="demo", password="demo")
+        launch()
+        wait_for("Movies", 20)
+        seek_focus("Movies", ["KEYCODE_DPAD_RIGHT"])
+        ok()
+        wait_for("Sample Movie", 40)
+        shot("08-movies")
+        seek_focus("Sample Films", ["KEYCODE_DPAD_DOWN"])
+        ok()
+        time.sleep(1.0)
+        shot("09-movie-details")
+        key("KEYCODE_BACK", 0.5)
+        key("KEYCODE_BACK", 0.5)
+        wait_for("Series", 15)
+        seek_focus("Series", ["KEYCODE_DPAD_DOWN", "KEYCODE_DPAD_LEFT"])
+        ok()
+        wait_for("Harbor", 40)
+        shot("10-series")
+        seek_focus("Sample Shows", ["KEYCODE_DPAD_DOWN"])
+        ok()
+        time.sleep(0.6)
+        seek_focus("Harbor", ["KEYCODE_DPAD_RIGHT"])
+        ok()
+        time.sleep(1.5)
+        shot("11-seasons")
+        seek_focus("Season", ["KEYCODE_DPAD_RIGHT", "KEYCODE_DPAD_DOWN"])
+        ok()
+        time.sleep(0.8)
+        shot("11-seasons")
+        seek_focus("Lamp", ["KEYCODE_DPAD_RIGHT", "KEYCODE_DPAD_DOWN"])
+        ok()
+        time.sleep(4)
+        shot("12-player")
+
+    step("catalog", movies_and_series)
+    print("done", os.listdir(OUT))
 
 
 def write_prefs(kind, server="", username="", password="", m3u=""):
