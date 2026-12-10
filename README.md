@@ -4,6 +4,31 @@ TV Corner is an IPTV player for old Android TVs. It is built for a remote, a wea
 
 The installable app is in [`android-tv`](android-tv). It targets Android 4.4 (API 19) and up, and it appears both in the normal launcher and on the Android TV launcher.
 
+## Screenshots
+
+These are from the 3.20 build on a 720p television emulator. The list is a local sample with made-up names.
+
+<p>
+<img src="docs/screenshots/connect.png" width="420" alt="Connect screen">
+<img src="docs/screenshots/home.png" width="420" alt="Home screen">
+</p>
+
+Sign in, and the home screen. The version sits in the bottom-right corner.
+
+<p>
+<img src="docs/screenshots/live-groups.png" width="420" alt="Live TV groups">
+<img src="docs/screenshots/live-channels.png" width="420" alt="Channel rows">
+</p>
+
+Live TV groups, then the channel rows with their logos.
+
+<p>
+<img src="docs/screenshots/search-keyboard.png" width="420" alt="On-screen keyboard">
+<img src="docs/screenshots/favorites.png" width="420" alt="Favorites">
+</p>
+
+The on-screen keyboard, and Favorites. This sample pass did not leave a title saved, so the favorites list is empty.
+
 ## What you can do
 
 - Open **Live TV**, **Movies**, **Series**, or **Favorites** from the first screen.
@@ -67,7 +92,7 @@ cd android-tv
 ./gradlew assembleDebug
 ```
 
-The debug package is written to `android-tv/app/build/outputs/apk/debug/app-debug.apk`. The application id is `tv.corner.app`. Current version: 3.19 (version code 40).
+The debug package is written to `android-tv/app/build/outputs/apk/debug/app-debug.apk`. The application id is `tv.corner.app`. Current version: 3.20 (version code 41).
 
 Debug builds, including the CI artifact, are signed with `android-tv/debug.keystore` (alias `androiddebugkey`, store and key password `android`). JAR (v1) signing stays on for Android 4.4. A copy installed from an older certificate, including the published 3.18 APK, has to be removed once. After that, later debug builds update in place.
 

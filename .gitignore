@@ -8,6 +8,6 @@ local.properties
 artifacts/
 .vercel/
 .tanstack/
-screenshots/
+/screenshots/
 *.apk
 .project_id
