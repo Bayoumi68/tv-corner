@@ -101,6 +101,7 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_main);
+        ((TextView) findViewById(R.id.app_version)).setText("v" + BuildConfig.VERSION_NAME);
         store = Store.load(this);
         browse = findViewById(R.id.browse);
         connect = findViewById(R.id.connect);

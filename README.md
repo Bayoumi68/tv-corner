@@ -67,7 +67,7 @@ cd android-tv
 ./gradlew assembleDebug
 ```
 
-The debug package is written to `android-tv/app/build/outputs/apk/debug/app-debug.apk`. The application id is `tv.corner.app`. Current version: 3.19 (version code 40).
+The debug package is written to `android-tv/app/build/outputs/apk/debug/app-debug.apk`. The application id is `tv.corner.app`. Current version: 3.20 (version code 41).
 
 Debug builds, including the CI artifact, are signed with `android-tv/debug.keystore` (alias `androiddebugkey`, store and key password `android`). JAR (v1) signing stays on for Android 4.4. A copy installed from an older certificate, including the published 3.18 APK, has to be removed once. After that, later debug builds update in place.
 
