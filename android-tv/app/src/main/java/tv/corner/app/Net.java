@@ -14,6 +14,17 @@ public final class Net {
 
     private Net() {}
 
+    public static String cleanUrl(String raw) {
+        if (raw == null) return null;
+        String url = raw.trim();
+        int pipe = url.indexOf('|');
+        if (pipe > 0) url = url.substring(0, pipe).trim();
+        url = url.replace(" ", "%20");
+        String lower = url.toLowerCase(java.util.Locale.US);
+        if (lower.startsWith("http://") || lower.startsWith("https://") || lower.startsWith("rtsp://")) return url;
+        return null;
+    }
+
     public static OkHttpClient client() {
         if (client == null) {
             client = new OkHttpClient.Builder()

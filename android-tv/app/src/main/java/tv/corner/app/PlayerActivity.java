@@ -366,12 +366,15 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback {
             }
         });
         try {
+            String target = Net.cleanUrl(attempt[0]);
+            if (target == null) throw new Exception("unsupported");
             Map<String, String> headers = new HashMap<String, String>();
             headers.put("User-Agent", attempt[1]);
-            player.setDataSource(this, Uri.parse(attempt[0]), headers);
+            player.setDataSource(this, Uri.parse(target), headers);
             player.prepareAsync();
             handler.postDelayed(giveUp, 20000);
         } catch (Exception error) {
+            failReason = "This TV cannot open that link";
             openNext();
         }
     }
@@ -785,12 +788,19 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback {
     }
 
     private void releasePlayer() {
-        if (player == null) return;
+        MediaPlayer old = player;
+        player = null;
+        if (old == null) return;
         try {
-            player.reset();
+            old.setOnPreparedListener(null);
+            old.setOnErrorListener(null);
+            old.setOnCompletionListener(null);
+            old.setDisplay(null);
         } catch (Exception ignored) {
         }
-        player.release();
-        player = null;
+        try {
+            old.release();
+        } catch (Exception ignored) {
+        }
     }
 }

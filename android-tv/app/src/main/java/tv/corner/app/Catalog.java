@@ -102,31 +102,39 @@ public final class Catalog {
     public final List<Channel> channels;
     public final String title;
     public final boolean truncated;
+    public final String source;
 
     private Catalog(List<Channel> channels, String title, boolean truncated) {
+        this(channels, title, truncated, "");
+    }
+
+    private Catalog(List<Channel> channels, String title, boolean truncated, String source) {
         this.channels = channels;
         this.title = title;
         this.truncated = truncated;
+        this.source = source == null ? "" : source;
     }
 
     public static Catalog loadSection(Context context, Store store, String section, boolean force) throws Exception {
         File cache = new File(context.getFilesDir(), "posters-" + section + ".json");
+        String source = sourceKey(store);
         if (!force && cache.isFile() && cache.length() > 2) {
             try {
-                return fromCache(readFile(cache));
+                return fromCache(readFile(cache), source);
             } catch (Exception ignored) {
             }
         }
         Catalog fresh = fetchSection(store, section);
-        writeFile(cache, toCache(fresh));
-        return fresh;
+        Catalog stamped = new Catalog(fresh.channels, fresh.title, fresh.truncated, source);
+        writeFile(cache, toCache(stamped));
+        return stamped;
     }
 
     public static List<Channel> cached(Context context, String section) {
         File cache = new File(context.getFilesDir(), "posters-" + section + ".json");
         if (!cache.isFile() || cache.length() < 3) return new ArrayList<Channel>();
         try {
-            return fromCache(readFile(cache)).channels;
+            return fromCache(readFile(cache), null).channels;
         } catch (Exception error) {
             return new ArrayList<Channel>();
         }
@@ -196,7 +204,10 @@ public final class Catalog {
     private static Catalog fetchSection(Store store, String section) throws Exception {
         if ("m3u".equals(store.kind)) {
             if (!"live".equals(section)) return new Catalog(new ArrayList<Channel>(), "Playlist", false);
-            return loadM3u(store.m3u);
+            Catalog main = loadM3u(store.m3u);
+            List<Channel> all = new ArrayList<Channel>(main.channels);
+            appendPlaylists(store, all);
+            return new Catalog(all, main.title, all.size() >= CAP);
         }
         String panel = serverBase(store.server);
         JSONObject info = new JSONObject(get(api(panel, store.username, store.password, null)));
@@ -220,6 +231,7 @@ public final class Catalog {
             Map<String, String> groups = categories(get(api(panel, store.username, store.password, "get_series_categories")));
             addSeries(channels, get(api(panel, store.username, store.password, "get_series")), groups, origin);
         }
+        if ("live".equals(section)) appendPlaylists(store, channels);
         if (channels.isEmpty()) throw new Exception("This section is empty");
         String title = "Server";
         HttpUrl panelUrl = HttpUrl.parse(panel);
@@ -260,14 +272,16 @@ public final class Catalog {
         try {
             root.put("title", catalog.title);
             root.put("truncated", catalog.truncated);
+            root.put("source", catalog.source);
             root.put("channels", rows);
         } catch (Exception ignored) {
         }
         return root.toString();
     }
 
-    private static Catalog fromCache(String json) throws Exception {
+    private static Catalog fromCache(String json, String expected) throws Exception {
         JSONObject root = new JSONObject(json);
+        if (expected != null && !expected.equals(root.optString("source"))) throw new Exception("stale cache");
         JSONArray rows = root.optJSONArray("channels");
         List<Channel> channels = new ArrayList<Channel>();
         if (rows != null) {
@@ -283,7 +297,43 @@ public final class Catalog {
             }
         }
         if (channels.isEmpty()) throw new Exception("empty cache");
-        return new Catalog(channels, root.optString("title", "Server"), root.optBoolean("truncated"));
+        return new Catalog(channels, root.optString("title", "Server"), root.optBoolean("truncated"), root.optString("source", ""));
+    }
+
+    private static String sourceKey(Store store) {
+        if (store == null) return "";
+        String base = "m3u".equals(store.kind) ? "m3u|" + (store.m3u == null ? "" : store.m3u.trim()) : "xtream|" + store.server + "|" + store.username;
+        StringBuilder key = new StringBuilder(base);
+        for (String path : store.playlists) key.append("||").append(path);
+        return key.toString();
+    }
+
+    private static void appendPlaylists(Store store, List<Channel> channels) {
+        java.util.Set<String> used = new java.util.HashSet<String>();
+        for (Channel channel : channels) used.add(channel.group);
+        for (String path : store.playlists) {
+            if ("m3u".equals(store.kind) && path.equals(store.m3u)) continue;
+            Catalog extra;
+            try {
+                extra = loadM3u(path);
+            } catch (Exception ignored) {
+                continue;
+            }
+            String name = playlistTitle(path);
+            if (used.contains(name)) name = name + " · playlist";
+            used.add(name);
+            for (Channel channel : extra.channels) {
+                if (channels.size() >= CAP) return;
+                channels.add(new Channel("extra:" + path.hashCode() + ":" + channel.number, channel.name, name, channel.url, channel.number, channel.icon));
+            }
+        }
+    }
+
+    public static String playlistTitle(String path) {
+        String name = new File(path == null ? "" : path).getName();
+        int dot = name.lastIndexOf('.');
+        if (dot > 0) name = name.substring(0, dot);
+        return name.length() == 0 ? "Playlist" : name;
     }
 
     private static String readFile(File file) throws Exception {
@@ -341,16 +391,25 @@ public final class Catalog {
     public static Catalog loadM3u(String raw) throws Exception {
         String target = raw == null ? "" : raw.trim();
         if (target.isEmpty()) throw new Exception("Paste the playlist link");
-        if (!target.startsWith("http://") && !target.startsWith("https://")) target = "http://" + target;
-        String text = get(target);
+        String text;
+        String title = "Playlist";
+        if (target.startsWith("/")) {
+            File file = new File(target);
+            if (!file.isFile()) throw new Exception("Could not read that playlist");
+            if (file.length() > 8000000) throw new Exception("That playlist is too large");
+            text = readFile(file);
+            title = file.getName();
+        } else {
+            if (!target.startsWith("http://") && !target.startsWith("https://")) target = "http://" + target;
+            text = get(target);
+            HttpUrl url = HttpUrl.parse(target);
+            if (url != null && url.host() != null) title = url.host();
+        }
         if (!text.contains("#EXTM3U") && !text.contains("#EXTINF")) {
             throw new Exception("That file is not a channel list");
         }
         List<Channel> channels = parseM3u(text);
         if (channels.isEmpty()) throw new Exception("The playlist is empty");
-        String title = "Playlist";
-        HttpUrl url = HttpUrl.parse(target);
-        if (url != null && url.host() != null) title = url.host();
         return new Catalog(channels, title, channels.size() >= CAP);
     }
 
@@ -551,31 +610,44 @@ public final class Catalog {
         List<Channel> channels = new ArrayList<Channel>();
         String name = null;
         String group = "Uncategorized";
+        String logo = "";
         for (String line : lines) {
             String trimmed = line.trim();
             if (trimmed.isEmpty()) continue;
             if (trimmed.startsWith("#EXTINF")) {
                 group = "Uncategorized";
-                int g = trimmed.toLowerCase().indexOf("group-title=\"");
-                if (g >= 0) {
-                    int start = g + 13;
-                    int end = trimmed.indexOf('"', start);
-                    if (end > start) group = trimmed.substring(start, end);
-                }
+                logo = quoted(trimmed, "group-title");
+                if (logo.length() > 0) group = logo;
+                else group = "Uncategorized";
+                logo = quoted(trimmed, "tvg-logo");
                 int comma = trimmed.lastIndexOf(',');
                 name = comma >= 0 ? trimmed.substring(comma + 1).trim() : "Untitled";
                 continue;
             }
             if (trimmed.startsWith("#") || name == null) continue;
-            if (!trimmed.startsWith("http://") && !trimmed.startsWith("https://")) {
+            String stream = Net.cleanUrl(trimmed);
+            if (stream == null) {
                 name = null;
+                logo = "";
                 continue;
             }
-            channels.add(new Channel("m3u:" + trimmed.hashCode(), name, group, trimmed, channels.size() + 1));
+            channels.add(new Channel("m3u:" + stream.hashCode(), name, group, stream, channels.size() + 1, logo));
             name = null;
+            logo = "";
             if (channels.size() >= CAP) break;
         }
         return channels;
+    }
+
+    private static String quoted(String line, String key) {
+        String lower = line.toLowerCase(java.util.Locale.US);
+        String token = key.toLowerCase(java.util.Locale.US) + "=\"";
+        int at = lower.indexOf(token);
+        if (at < 0) return "";
+        int start = at + token.length();
+        int end = line.indexOf('"', start);
+        if (end <= start) return "";
+        return line.substring(start, end).trim();
     }
 
     private static String serverBase(String input) throws Exception {

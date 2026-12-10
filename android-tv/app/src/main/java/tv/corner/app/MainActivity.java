@@ -2,6 +2,8 @@ package tv.corner.app;
 
 import android.app.Activity;
 import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.os.Build;
 import android.os.Bundle;
 import android.text.Editable;
 import android.text.TextUtils;
@@ -9,6 +11,7 @@ import android.text.TextWatcher;
 import android.view.KeyEvent;
 import android.view.inputmethod.InputMethodManager;
 import android.view.View;
+import android.view.ViewGroup;
 import android.media.AudioManager;
 import android.media.MediaPlayer;
 import android.net.Uri;
@@ -19,6 +22,7 @@ import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import java.io.File;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
@@ -50,7 +54,7 @@ public class MainActivity extends Activity {
     private final Map<String, String> lastGroup = new HashMap<String, String>();
     private Map<String, List<Channel>> currentTree = new LinkedHashMap<String, List<Channel>>();
     private int sortMode;
-    private boolean resumeOnHome = true;
+    private int screenBeforeServer;
     private boolean loading;
     private boolean searchGroupOnly = true;
     private long favAt;
@@ -58,6 +62,7 @@ public class MainActivity extends Activity {
     private String previewUrl = "";
     private int detailToken;
     private Channel previewChannel;
+    private boolean previewHold;
     private MediaPlayer previewPlayer;
 
     private View browse;
@@ -78,6 +83,19 @@ public class MainActivity extends Activity {
     private EditText userField;
     private EditText passField;
     private EditText m3uField;
+    private View filePick;
+    private LinearLayout fileList;
+    private TextView filePathView;
+    private TextView fileStatus;
+    private File pickFolder;
+    private String pickMode = "";
+    private String pickQuery = "";
+    private String managedPath = "";
+    private boolean pickFromManage;
+    private boolean pickFiltering;
+    private String pickReturnPath = "";
+    private boolean confirmRemove;
+    private int pickToken;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -146,6 +164,22 @@ public class MainActivity extends Activity {
                 showConnect();
             }
         });
+        findViewById(R.id.home_server).setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                showConnect();
+            }
+        });
+        findViewById(R.id.add_playlist).setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (!"live".equals(section) || split.getVisibility() != View.VISIBLE) {
+                    toast("Open Live TV first");
+                    return;
+                }
+                openPicker("manage");
+            }
+        });
         findViewById(R.id.refresh).setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -209,6 +243,57 @@ public class MainActivity extends Activity {
             @Override
             public void onClick(View v) {
                 tryUsb(false);
+            }
+        });
+        filePick = findViewById(R.id.file_pick);
+        fileList = findViewById(R.id.file_pick_list);
+        filePathView = findViewById(R.id.file_pick_path);
+        fileStatus = findViewById(R.id.file_pick_status);
+        findViewById(R.id.file_pick_up).setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                pickerUp();
+            }
+        });
+        findViewById(R.id.file_pick_find).setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                togglePickKeys();
+            }
+        });
+        findViewById(R.id.file_pick_add).setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                pickFromManage = true;
+                pickMode = "group";
+                pickFolder = null;
+                pickQuery = "";
+                confirmRemove = false;
+                showPicker();
+            }
+        });
+        findViewById(R.id.file_pick_update).setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                refreshManaged();
+            }
+        });
+        findViewById(R.id.file_pick_delete).setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                deleteManaged();
+            }
+        });
+        findViewById(R.id.pick_login).setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                openPicker("login");
+            }
+        });
+        findViewById(R.id.pick_m3u).setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                openPicker("m3u");
             }
         });
         findViewById(R.id.search_scope).setVisibility(View.GONE);
@@ -322,9 +407,481 @@ public class MainActivity extends Activity {
         }).start();
     }
 
+    private void openPicker(String mode) {
+        pickMode = mode;
+        pickFolder = null;
+        pickQuery = "";
+        pickFromManage = false;
+        confirmRemove = false;
+        filePick.setVisibility(View.VISIBLE);
+        filePick.bringToFront();
+        lockBehind(true);
+        holdPickerFocus();
+        if (Build.VERSION.SDK_INT >= 23 && checkSelfPermission(android.Manifest.permission.READ_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
+            fileStatus.setText("Allow storage access, then the folders will appear.");
+            requestPermissions(new String[] { android.Manifest.permission.READ_EXTERNAL_STORAGE }, 21);
+            return;
+        }
+        if ("manage".equals(mode)) showManager();
+        else showPicker();
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] results) {
+        super.onRequestPermissionsResult(requestCode, permissions, results);
+        if (requestCode == 21 && filePick.getVisibility() == View.VISIBLE) {
+            if ("manage".equals(pickMode)) showManager();
+            else showPicker();
+        }
+    }
+
+    private void showManager() {
+        pickMode = "manage";
+        hidePickKeys();
+        ((TextView) findViewById(R.id.file_pick_title)).setText("Playlist groups");
+        filePathView.setText("Extra groups only. The main server stays.");
+        browseTools(false);
+        ((Button) findViewById(R.id.file_pick_delete)).setText("Delete");
+        fileList.removeAllViews();
+        if (store.playlists.isEmpty()) {
+            fileList.addView(pickerRow("No playlist groups yet. Press Add.", null));
+            fileStatus.setText("Add reads a file from the USB stick.");
+            managedPath = "";
+            chainPicker(findViewById(R.id.file_pick_add));
+            return;
+        }
+        for (final String path : store.playlists) {
+            TextView row = pickerRow(Catalog.playlistTitle(path) + "\n" + path, null);
+            row.setFocusable(true);
+            row.setClickable(true);
+            row.setTag(path);
+            row.setOnFocusChangeListener(new View.OnFocusChangeListener() {
+                @Override
+                public void onFocusChange(View v, boolean hasFocus) {
+                    if (!hasFocus) return;
+                    if (!path.equals(managedPath)) confirmRemove = false;
+                    managedPath = path;
+                    ((Button) findViewById(R.id.file_pick_delete)).setText("Delete");
+                }
+            });
+            fileList.addView(row);
+        }
+        fileStatus.setText(store.playlists.size() + " groups. Update reads the file again. Delete removes the group.");
+        if (fileList.getChildAt(0) != null) chainPicker(fileList.getChildAt(0));
+        else chainPicker(findViewById(R.id.file_pick_add));
+    }
+
+    private void showPicker() {
+        final int token = ++pickToken;
+        final File folder = pickFolder;
+        final String query = pickQuery.toLowerCase(java.util.Locale.US);
+        filePathView.setText(folder == null ? "Storage and USB" : folder.getAbsolutePath());
+        ((TextView) findViewById(R.id.file_pick_title)).setText("group".equals(pickMode) ? "Choose a playlist" : "login".equals(pickMode) ? "Choose the login file" : "Choose the M3U file");
+        browseTools(true);
+        fileStatus.setText(query.length() == 0 ? "Reading folders…" : "Find: " + pickQuery);
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                final List<File> rows = new ArrayList<File>();
+                boolean stuck = false;
+                if (folder == null) rows.addAll(UsbConfig.roots());
+                else {
+                    File[] kids = UsbConfig.listFiles(folder);
+                    if (kids == null) stuck = true;
+                    else {
+                        for (File kid : kids) {
+                            if (kid.getName().startsWith(".")) continue;
+                            if (!kid.isDirectory() && !kid.isFile()) continue;
+                            if (query.length() > 0 && !kid.getName().toLowerCase(java.util.Locale.US).contains(query)) continue;
+                            rows.add(kid);
+                        }
+                    }
+                }
+                final boolean unreadable = stuck;
+                java.util.Collections.sort(rows, new java.util.Comparator<File>() {
+                    @Override
+                    public int compare(File a, File b) {
+                        int rankA = a.isDirectory() ? 0 : playlistFile(a) ? 1 : 2;
+                        int rankB = b.isDirectory() ? 0 : playlistFile(b) ? 1 : 2;
+                        if (rankA != rankB) return rankA - rankB;
+                        return a.getName().compareToIgnoreCase(b.getName());
+                    }
+                });
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (token != pickToken || filePick.getVisibility() != View.VISIBLE || "manage".equals(pickMode)) return;
+                        fileList.removeAllViews();
+                        if (pickFiltering) fileStatus.setText("Find: " + pickQuery);
+                        else if (unreadable) fileStatus.setText("This folder did not answer. Press Back.");
+                        else fileStatus.setText(rows.size() + (folder == null ? " places. OK opens a folder." : " items. OK opens. Back goes up."));
+                        if (rows.isEmpty()) {
+                            fileList.addView(pickerRow(folder == null ? "No storage found. Connect the USB stick." : unreadable ? "Cannot read this folder." : "Nothing in this folder.", null));
+                        }
+                        View focus = null;
+                        for (final File file : rows) {
+                            View row = pickerRow(pickerLabel(file, folder == null), file);
+                            fileList.addView(row);
+                            if (file.getAbsolutePath().equals(pickReturnPath)) focus = row;
+                            else if (focus == null) focus = row;
+                        }
+                        if (focus == null && fileList.getChildCount() > 0) focus = fileList.getChildAt(0);
+                        chainPicker(pickFiltering ? null : focus);
+                    }
+                });
+            }
+        }).start();
+    }
+
+    private void browseTools(boolean browsing) {
+        findViewById(R.id.file_pick_up).setVisibility(browsing ? View.VISIBLE : View.GONE);
+        findViewById(R.id.file_pick_find).setVisibility(browsing ? View.VISIBLE : View.GONE);
+        findViewById(R.id.file_pick_add).setVisibility(browsing ? View.GONE : View.VISIBLE);
+        findViewById(R.id.file_pick_update).setVisibility(browsing ? View.GONE : View.VISIBLE);
+        findViewById(R.id.file_pick_delete).setVisibility(browsing ? View.GONE : View.VISIBLE);
+    }
+
+    private boolean playlistFile(File file) {
+        String name = file.getName().toLowerCase(java.util.Locale.US);
+        return name.endsWith(".m3u") || name.endsWith(".m3u8") || name.endsWith(".txt");
+    }
+
+    private String pickerLabel(File file, boolean root) {
+        if (root) return file.getName() + "\n" + file.getAbsolutePath();
+        if (file.isDirectory()) return "Folder    " + file.getName();
+        String size = fileSize(file.length());
+        if (playlistFile(file)) return "Playlist    " + file.getName() + "    " + size;
+        return "File    " + file.getName() + "    " + size;
+    }
+
+    private String fileSize(long bytes) {
+        if (bytes < 1024) return bytes + " B";
+        if (bytes < 1024 * 1024) return (bytes / 1024) + " KB";
+        return String.format(java.util.Locale.US, "%.1f MB", bytes / (1024.0 * 1024.0));
+    }
+
+    private boolean pickAccepts(File file) {
+        String name = file.getName().toLowerCase(java.util.Locale.US);
+        if ("m3u".equals(pickMode)) return name.endsWith(".m3u") || name.endsWith(".m3u8");
+        return file.isFile();
+    }
+
+    private String pickerLabel(File file) {
+        if (file.isDirectory()) return file.getName() + "    folder";
+        return file.getName();
+    }
+
+    private TextView pickerRow(String label, final File file) {
+        TextView row = new TextView(this);
+        row.setText(label);
+        row.setTextSize(16);
+        row.setTextColor(label.startsWith("Playlist") ? 0xFFE7C27A : label.startsWith("File") ? 0xFF9AA396 : 0xFFF4F7FB);
+        row.setMaxLines(3);
+        row.setMinHeight(dp(48));
+        row.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(12), dp(8), dp(12), dp(8));
+        row.setBackgroundResource(R.drawable.row_bg);
+        row.setId(View.generateViewId());
+        row.setFocusable(true);
+        row.setClickable(file != null);
+        row.setNextFocusLeftId(row.getId());
+        row.setNextFocusRightId(row.getId());
+        row.setNextFocusUpId(row.getId());
+        row.setNextFocusDownId(row.getId());
+        if (file != null) {
+            row.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    if (file.isDirectory()) {
+                        pickReturnPath = "";
+                        pickFolder = file;
+                        pickQuery = "";
+                        hidePickKeys();
+                        showPicker();
+                    } else {
+                        choosePicked(file);
+                    }
+                }
+            });
+        }
+        return row;
+    }
+
+    private void choosePicked(final File file) {
+        connectError.setText("Reading " + file.getName() + "…");
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    if ("group".equals(pickMode) || "m3u".equals(pickMode)) {
+                        final String path = file.getAbsolutePath();
+                        if ("group".equals(pickMode)) Catalog.loadM3u(path);
+                        runOnUiThread(new Runnable() {
+                            @Override
+                            public void run() {
+                                if ("group".equals(pickMode)) {
+                                    boolean had = store.upsertPlaylist(MainActivity.this, path);
+                                    String name = Catalog.playlistTitle(path);
+                                    lastGroup.put("live", name);
+                                    closePicker();
+                                    toast(had ? "Updated " + name : "Added " + name);
+                                    openSection("live", true);
+                                    return;
+                                }
+                                store.kind = "m3u";
+                                store.m3u = path;
+                                m3uField.setText(path);
+                                store.save(MainActivity.this);
+                                closePicker();
+                                connectError.setText("Playlist selected. Press Open playlist.");
+                            }
+                        });
+                        return;
+                    }
+                    final String body = UsbConfig.read(file);
+                    runOnUiThread(new Runnable() {
+                        @Override
+                        public void run() {
+                            try {
+                                UsbConfig.apply(store, body);
+                                serverField.setText(store.server);
+                                userField.setText(store.username);
+                                passField.setText(store.password);
+                                m3uField.setText(store.m3u);
+                                store.save(MainActivity.this);
+                                closePicker();
+                                connectError.setText("m3u".equals(store.kind)
+                                        ? "Playlist loaded from the file. Press Open playlist."
+                                        : "Login loaded. Press Connect.");
+                            } catch (Exception error) {
+                                connectError.setText(error.getMessage());
+                            }
+                        }
+                    });
+                } catch (final Exception error) {
+                    runOnUiThread(new Runnable() {
+                        @Override
+                        public void run() {
+                            String message = error.getMessage() == null ? "Could not read that file" : error.getMessage();
+                            fileStatus.setText(message);
+                            connectError.setText(message);
+                        }
+                    });
+                }
+            }
+        }).start();
+    }
+
+    private void closePicker() {
+        pickToken++;
+        hidePickKeys();
+        lockBehind(false);
+        filePick.setVisibility(View.GONE);
+        View playlists = findViewById(R.id.add_playlist);
+        if (playlists.getVisibility() == View.VISIBLE) playlists.requestFocus();
+        else if (!"group".equals(pickMode) && !"manage".equals(pickMode)) {
+            findViewById("login".equals(pickMode) ? R.id.pick_login : R.id.pick_m3u).requestFocus();
+        }
+    }
+
+    private boolean pickerBack() {
+        if (filePick.getVisibility() != View.VISIBLE) return false;
+        View keysBox = findViewById(R.id.file_pick_keys);
+        if (keysBox.getVisibility() == View.VISIBLE) {
+            hidePickKeys();
+            return true;
+        }
+        if (pickQuery.length() > 0 && !"manage".equals(pickMode)) {
+            pickQuery = "";
+            showPicker();
+            return true;
+        }
+        if ("manage".equals(pickMode)) {
+            closePicker();
+            return true;
+        }
+        if (pickFolder != null) {
+            pickerUp();
+            return true;
+        }
+        if (pickFromManage) {
+            showManager();
+            return true;
+        }
+        closePicker();
+        return true;
+    }
+
+    private void pickerUp() {
+        if (pickFolder == null) {
+            if (pickFromManage) showManager();
+            else fileStatus.setText("Already at the top. Back leaves the browser.");
+            return;
+        }
+        pickReturnPath = pickFolder.getAbsolutePath();
+        File parent = pickFolder.getParentFile();
+        boolean root = false;
+        for (File place : UsbConfig.roots()) {
+            if (place.getAbsolutePath().equals(pickFolder.getAbsolutePath())) root = true;
+        }
+        pickFolder = root ? null : parent;
+        pickQuery = "";
+        hidePickKeys();
+        showPicker();
+    }
+
+    private void togglePickKeys() {
+        LinearLayout box = findViewById(R.id.file_pick_keys);
+        if (box.getVisibility() == View.VISIBLE) {
+            hidePickKeys();
+            return;
+        }
+        pickFiltering = true;
+        if (box.getChildCount() == 0) {
+            box.addView(pickKeyRow("abcdefghij"));
+            box.addView(pickKeyRow("klmnopqrst"));
+            box.addView(pickKeyRow("uvwxyz"));
+            LinearLayout tools = new LinearLayout(this);
+            tools.setOrientation(LinearLayout.HORIZONTAL);
+            tools.addView(key("space", " "));
+            tools.addView(key("del", "del"));
+            tools.addView(key("OK", "ok"));
+            box.addView(tools);
+        }
+        box.setVisibility(View.VISIBLE);
+        fileStatus.setText(pickQuery.length() == 0 ? "Type to filter this folder. OK closes the keyboard." : "Find: " + pickQuery);
+        if (box.getChildAt(0) instanceof ViewGroup && ((ViewGroup) box.getChildAt(0)).getChildCount() > 0) {
+            ((ViewGroup) box.getChildAt(0)).getChildAt(0).requestFocus();
+        }
+    }
+
+    private LinearLayout pickKeyRow(String letters) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        for (int i = 0; i < letters.length(); i++) {
+            String letter = String.valueOf(letters.charAt(i));
+            row.addView(key(letter, letter));
+        }
+        return row;
+    }
+
+    private void hidePickKeys() {
+        boolean restore = pickFiltering && filePick.getVisibility() == View.VISIBLE;
+        pickFiltering = false;
+        View box = findViewById(R.id.file_pick_keys);
+        if (box != null) box.setVisibility(View.GONE);
+        if (restore && fileList.getChildCount() > 0) chainPicker(fileList.getChildAt(0));
+    }
+
+    private void lockBehind(boolean lock) {
+        int mode = lock ? ViewGroup.FOCUS_BLOCK_DESCENDANTS : ViewGroup.FOCUS_AFTER_DESCENDANTS;
+        if (browse instanceof ViewGroup) ((ViewGroup) browse).setDescendantFocusability(mode);
+        if (connect instanceof ViewGroup) ((ViewGroup) connect).setDescendantFocusability(mode);
+    }
+
+    private void holdPickerFocus() {
+        int[] ids = new int[] { R.id.file_pick_up, R.id.file_pick_find, R.id.file_pick_add, R.id.file_pick_update, R.id.file_pick_delete };
+        for (int i = 0; i < ids.length; i++) {
+            View button = findViewById(ids[i]);
+            button.setNextFocusUpId(button.getId());
+        }
+    }
+
+    private void chainPicker(final View landing) {
+        View up = findViewById("manage".equals(pickMode) ? R.id.file_pick_add : R.id.file_pick_up);
+        int count = fileList.getChildCount();
+        for (int i = 0; i < count; i++) {
+            View row = fileList.getChildAt(i);
+            if (row.getId() == View.NO_ID) row.setId(View.generateViewId());
+            View above = i == 0 ? up : fileList.getChildAt(i - 1);
+            View below = i + 1 < count ? fileList.getChildAt(i + 1) : row;
+            if (above.getId() == View.NO_ID) above.setId(View.generateViewId());
+            row.setNextFocusUpId(above.getId());
+            row.setNextFocusDownId(below.getId());
+            row.setNextFocusLeftId(row.getId());
+            row.setNextFocusRightId(row.getId());
+        }
+        if (up.getVisibility() == View.VISIBLE && count > 0) up.setNextFocusDownId(fileList.getChildAt(0).getId());
+        if (landing == null) return;
+        landing.post(new Runnable() {
+            @Override
+            public void run() {
+                if (filePick.getVisibility() != View.VISIBLE) return;
+                landing.requestFocus();
+                landing.requestRectangleOnScreen(new android.graphics.Rect(0, 0, landing.getWidth(), landing.getHeight()), true);
+            }
+        });
+    }
+
+    private void refreshManaged() {
+        final String path = selectedPlaylist();
+        if (path.length() == 0) {
+            fileStatus.setText("Select a playlist group first.");
+            return;
+        }
+        fileStatus.setText("Reading " + Catalog.playlistTitle(path) + "…");
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    Catalog.loadM3u(path);
+                    runOnUiThread(new Runnable() {
+                        @Override
+                        public void run() {
+                            lastGroup.put("live", Catalog.playlistTitle(path));
+                            toast("Updated " + Catalog.playlistTitle(path));
+                            openSection("live", true);
+                            showManager();
+                        }
+                    });
+                } catch (final Exception error) {
+                    runOnUiThread(new Runnable() {
+                        @Override
+                        public void run() {
+                            fileStatus.setText(error.getMessage() == null ? "Could not read that playlist" : error.getMessage());
+                        }
+                    });
+                }
+            }
+        }).start();
+    }
+
+    private void deleteManaged() {
+        final String path = selectedPlaylist();
+        if (path.length() == 0) {
+            fileStatus.setText("Select a playlist group first.");
+            return;
+        }
+        if (!confirmRemove || !path.equals(managedPath)) {
+            confirmRemove = true;
+            managedPath = path;
+            ((Button) findViewById(R.id.file_pick_delete)).setText("Delete now");
+            fileStatus.setText("Delete " + Catalog.playlistTitle(path) + "? Press Delete now. The server is not touched.");
+            return;
+        }
+        confirmRemove = false;
+        store.removePlaylist(this, path);
+        managedPath = "";
+        toast("Removed " + Catalog.playlistTitle(path));
+        lastGroup.put("live", "All");
+        openSection("live", true);
+        showManager();
+    }
+
+    private String selectedPlaylist() {
+        View focus = getCurrentFocus();
+        if (focus != null && focus.getTag() instanceof String) return (String) focus.getTag();
+        return managedPath == null ? "" : managedPath;
+    }
+
     private void showConnect() {
+        if (connect.getVisibility() != View.VISIBLE) {
+            screenBeforeServer = split.getVisibility() == View.VISIBLE ? 2 : browse.getVisibility() == View.VISIBLE ? 1 : 0;
+        }
         connect.setVisibility(View.VISIBLE);
         browse.setVisibility(View.GONE);
+        filePick.setVisibility(View.GONE);
+        lockBehind(false);
         serverField.requestFocus();
     }
 
@@ -333,14 +890,12 @@ public class MainActivity extends Activity {
         browse.setVisibility(View.VISIBLE);
         home.setVisibility(View.VISIBLE);
         split.setVisibility(View.GONE);
+        findViewById(R.id.toolbar).setVisibility(View.GONE);
+        findViewById(R.id.add_playlist).setVisibility(View.GONE);
+        ((StarField) findViewById(R.id.stars)).setRunning(true);
         serverTitle.setText("TV Corner");
         findViewById(R.id.open_live).requestFocus();
         hideKeys();
-        if (resumeOnHome) {
-            resumeOnHome = false;
-            Channel last = History.last(this);
-            if (last != null && last.url.length() > 0) play(last);
-        }
     }
 
     private void openSection(final String next, final boolean force) {
@@ -357,6 +912,9 @@ public class MainActivity extends Activity {
         browse.setVisibility(View.VISIBLE);
         home.setVisibility(View.GONE);
         split.setVisibility(View.VISIBLE);
+        findViewById(R.id.toolbar).setVisibility(View.VISIBLE);
+        findViewById(R.id.add_playlist).setVisibility("live".equals(next) ? View.VISIBLE : View.GONE);
+        ((StarField) findViewById(R.id.stars)).setRunning(false);
         groups.removeAllViews();
         panel.removeAllViews();
         status.setTextColor(0xFF9AA396);
@@ -425,9 +983,12 @@ public class MainActivity extends Activity {
         browse.setVisibility(View.VISIBLE);
         home.setVisibility(View.GONE);
         split.setVisibility(View.VISIBLE);
+        findViewById(R.id.toolbar).setVisibility(View.VISIBLE);
+        ((StarField) findViewById(R.id.stars)).setRunning(false);
         groups.removeAllViews();
         panel.removeAllViews();
         serverTitle.setText("Favorites");
+        findViewById(R.id.add_playlist).setVisibility(View.GONE);
         status.setText("Loading favorites…");
         new Thread(new Runnable() {
             @Override
@@ -795,6 +1356,18 @@ public class MainActivity extends Activity {
         key.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
+                if (pickFiltering && filePick.getVisibility() == View.VISIBLE) {
+                    if ("del".equals(value)) {
+                        if (pickQuery.length() > 0) pickQuery = pickQuery.substring(0, pickQuery.length() - 1);
+                    } else if ("ok".equals(value)) {
+                        hidePickKeys();
+                        return;
+                    } else {
+                        pickQuery = pickQuery + value;
+                    }
+                    showPicker();
+                    return;
+                }
                 String current = raw(search);
                 if ("del".equals(value)) {
                     if (current.length() > 0) search.setText(current.substring(0, current.length() - 1));
@@ -975,6 +1548,10 @@ public class MainActivity extends Activity {
                     return;
                 }
                 if ("live".equals(section) && channel.url.length() > 0) {
+                    if (channel.id.startsWith("extra:") || channel.id.startsWith("m3u:")) {
+                        play(channel);
+                        return;
+                    }
                     if (channel.url.equals(previewUrl)) play(channel);
                     else startPreview(channel);
                     return;
@@ -1095,10 +1672,11 @@ public class MainActivity extends Activity {
     private void bindFacts(Channel channel, boolean waiting) {
         findViewById(R.id.preview).setVisibility(View.VISIBLE);
         boolean live = channel.id.startsWith("live:");
-        findViewById(R.id.preview_video).setVisibility(live ? View.VISIBLE : View.GONE);
+        boolean hold = live && previewHold && channel == previewChannel;
+        findViewById(R.id.preview_video).setVisibility(live && !hold ? View.VISIBLE : View.GONE);
         ImageView poster = findViewById(R.id.preview_poster);
-        poster.setVisibility(live ? View.GONE : View.VISIBLE);
-        if (!live) Thumbs.load(poster, channel.icon);
+        poster.setVisibility(live && !hold ? View.GONE : View.VISIBLE);
+        if (!live || hold) Thumbs.load(poster, channel.icon);
         TextView name = findViewById(R.id.preview_name);
         name.setText(channel.name);
         TextView date = findViewById(R.id.preview_date);
@@ -1127,47 +1705,69 @@ public class MainActivity extends Activity {
             public void run() {
                 int width = video.getWidth();
                 if (width <= 0) return;
+                android.view.ViewGroup.LayoutParams lp = video.getLayoutParams();
                 int height = width * 9 / 16;
-                if (video.getLayoutParams().height != height) {
-                    video.getLayoutParams().height = height;
-                    video.requestLayout();
+                if (lp.width != android.view.ViewGroup.LayoutParams.MATCH_PARENT || lp.height != height) {
+                    lp.width = android.view.ViewGroup.LayoutParams.MATCH_PARENT;
+                    lp.height = height;
+                    video.setLayoutParams(lp);
                 }
             }
         });
     }
 
     private void play(Channel channel) {
-        String sec = channel.id.startsWith("vod:") ? "vod" : channel.id.startsWith("live:") ? "live" : "series";
+        String url = Net.cleanUrl(channel.url);
+        if (url == null) {
+            toast("This TV cannot open that link");
+            return;
+        }
+        boolean playlist = channel.id.startsWith("extra:") || channel.id.startsWith("m3u:");
+        String sec = channel.id.startsWith("vod:") ? "vod" : channel.id.startsWith("series:") || channel.id.startsWith("episode:") ? "series" : "live";
         releasePreview();
         int position = History.position(this, channel.id);
         Channel last = History.last(this);
         if (position == 0 && last != null && channel.id.equals(last.id)) position = History.lastPosition(this);
         Intent intent = new Intent(this, PlayerActivity.class);
-        intent.putExtra("url", channel.url);
+        intent.putExtra("url", url);
         intent.putExtra("name", channel.name);
         intent.putExtra("id", channel.id);
         intent.putExtra("section", sec);
         intent.putExtra("icon", channel.icon);
-        intent.putExtra("position", position);
+        intent.putExtra("position", playlist || "live".equals(sec) ? 0 : position);
         ArrayList<String> ids = new ArrayList<String>();
         ArrayList<String> names = new ArrayList<String>();
         ArrayList<String> urls = new ArrayList<String>();
         ArrayList<String> icons = new ArrayList<String>();
         int at = 0;
-        for (Channel item : queueFor(channel)) {
-            if (item.url == null || item.url.length() == 0) continue;
+        List<Channel> queue = queueFor(channel);
+        if (channel.id.startsWith("extra:") || channel.id.startsWith("m3u:")) {
+            queue = new ArrayList<Channel>();
+            queue.add(channel);
+        }
+        for (Channel item : queue) {
+            String itemUrl = Net.cleanUrl(item.url);
+            if (itemUrl == null) continue;
             if (item.id.equals(channel.id)) at = ids.size();
             ids.add(item.id);
             names.add(item.name);
-            urls.add(item.url);
+            urls.add(itemUrl);
             icons.add(item.icon == null ? "" : item.icon);
+        }
+        if (ids.isEmpty()) {
+            toast("This TV cannot open that link");
+            return;
         }
         intent.putStringArrayListExtra("ids", ids);
         intent.putStringArrayListExtra("names", names);
         intent.putStringArrayListExtra("urls", urls);
         intent.putStringArrayListExtra("icons", icons);
         intent.putExtra("index", at);
-        startActivity(intent);
+        try {
+            startActivity(intent);
+        } catch (Exception error) {
+            toast("Could not open the player");
+        }
     }
 
     private List<Channel> queueFor(Channel channel) {
@@ -1193,19 +1793,44 @@ public class MainActivity extends Activity {
 
     private void startPreview(final Channel channel) {
         releasePreview();
+        String url = Net.cleanUrl(channel.url);
+        if (url == null) {
+            toast("This TV cannot open that link");
+            return;
+        }
         previewChannel = channel;
-        previewUrl = channel.url;
+        previewUrl = url;
+        previewHold = false;
         TextView label = findViewById(R.id.preview_name);
         label.setText(channel.name);
-        releasePreview();
+        findViewById(R.id.preview_video).setVisibility(View.VISIBLE);
+        findViewById(R.id.preview_poster).setVisibility(View.GONE);
         previewPlayer = new MediaPlayer();
         previewPlayer.setAudioStreamType(AudioManager.STREAM_MUSIC);
-        SurfaceView video = findViewById(R.id.preview_video);
+        final SurfaceView video = findViewById(R.id.preview_video);
+        fitPreview();
         if (video.getHolder().getSurface() != null) previewPlayer.setDisplay(video.getHolder());
+        previewPlayer.setOnVideoSizeChangedListener(new MediaPlayer.OnVideoSizeChangedListener() {
+            @Override
+            public void onVideoSizeChanged(MediaPlayer mp, int width, int height) {
+                if (width < 1280 && height < 720) return;
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (channel == previewChannel) holdPreviewStill(channel);
+                    }
+                });
+            }
+        });
         previewPlayer.setOnPreparedListener(new MediaPlayer.OnPreparedListener() {
             @Override
             public void onPrepared(MediaPlayer mp) {
-                mp.start();
+                try {
+                    mp.setVideoScalingMode(MediaPlayer.VIDEO_SCALING_MODE_SCALE_TO_FIT);
+                    mp.start();
+                } catch (Exception ignored) {
+                    label.setText("Preview failed. Press again for full screen.");
+                }
             }
         });
         previewPlayer.setOnErrorListener(new MediaPlayer.OnErrorListener() {
@@ -1218,21 +1843,57 @@ public class MainActivity extends Activity {
         try {
             Map<String, String> headers = new LinkedHashMap<String, String>();
             headers.put("User-Agent", Net.AGENTS[0]);
-            previewPlayer.setDataSource(this, Uri.parse(channel.url), headers);
+            previewPlayer.setDataSource(this, Uri.parse(url), headers);
             previewPlayer.prepareAsync();
         } catch (Exception error) {
-            label.setText("Preview failed.");
+            releasePreview();
+            label.setText("Preview failed. Press again for full screen.");
         }
     }
 
+    private void holdPreviewStill(Channel channel) {
+        MediaPlayer old = previewPlayer;
+        previewPlayer = null;
+        previewHold = true;
+        if (old != null) {
+            try {
+                old.setOnPreparedListener(null);
+                old.setOnErrorListener(null);
+                old.setOnCompletionListener(null);
+                old.setOnVideoSizeChangedListener(null);
+                old.setDisplay(null);
+            } catch (Exception ignored) {
+            }
+            try {
+                old.release();
+            } catch (Exception ignored) {
+            }
+        }
+        if (previewChannel != channel) return;
+        findViewById(R.id.preview_video).setVisibility(View.GONE);
+        ImageView poster = findViewById(R.id.preview_poster);
+        poster.setVisibility(View.VISIBLE);
+        Thumbs.load(poster, channel.icon);
+        ((TextView) findViewById(R.id.preview_name)).setText(channel.name + "  ·  press again for full screen");
+    }
+
     private void releasePreview() {
-        if (previewPlayer == null) return;
+        MediaPlayer old = previewPlayer;
+        previewPlayer = null;
+        previewUrl = "";
+        previewHold = false;
+        if (old == null) return;
         try {
-            previewPlayer.reset();
+            old.setOnPreparedListener(null);
+            old.setOnErrorListener(null);
+            old.setOnCompletionListener(null);
+            old.setDisplay(null);
         } catch (Exception ignored) {
         }
-        previewPlayer.release();
-        previewPlayer = null;
+        try {
+            old.release();
+        } catch (Exception ignored) {
+        }
     }
 
     private void openEpisodes(final Channel series) {
@@ -1499,9 +2160,23 @@ public class MainActivity extends Activity {
 
     @Override
     public void onBackPressed() {
+        if (pickerBack()) return;
         if (connect.getVisibility() == View.VISIBLE) {
-            if (store.saved()) showHome();
-            else super.onBackPressed();
+            if (screenBeforeServer == 2) {
+                connect.setVisibility(View.GONE);
+                filePick.setVisibility(View.GONE);
+                browse.setVisibility(View.VISIBLE);
+                home.setVisibility(View.GONE);
+                split.setVisibility(View.VISIBLE);
+                findViewById(R.id.toolbar).setVisibility(View.VISIBLE);
+                findViewById(R.id.add_playlist).setVisibility("live".equals(section) ? View.VISIBLE : View.GONE);
+                ((StarField) findViewById(R.id.stars)).setRunning(false);
+                focusGroup(selectedGroup);
+            } else if (screenBeforeServer == 1 || store.saved()) {
+                showHome();
+            } else {
+                super.onBackPressed();
+            }
             return;
         }
         View focus = getCurrentFocus();
@@ -1531,7 +2206,14 @@ public class MainActivity extends Activity {
     }
 
     @Override
+    protected void onStart() {
+        super.onStart();
+        if (home.getVisibility() == View.VISIBLE) ((StarField) findViewById(R.id.stars)).setRunning(true);
+    }
+
+    @Override
     protected void onStop() {
+        ((StarField) findViewById(R.id.stars)).setRunning(false);
         releasePreview();
         super.onStop();
     }

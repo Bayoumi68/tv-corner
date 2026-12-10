@@ -14,6 +14,99 @@ import java.util.Set;
 public final class UsbConfig {
     private UsbConfig() {}
 
+    public static List<File> roots() {
+        List<File> out = new ArrayList<File>();
+        Set<String> seen = new LinkedHashSet<String>();
+        addRoot(out, seen, Environment.getExternalStorageDirectory());
+        addRoot(out, seen, new File("/sdcard"));
+        addRoot(out, seen, new File("/storage/emulated/0"));
+        addRoot(out, seen, new File("/mnt/sdcard"));
+        addChildren(out, seen, new File("/storage"));
+        addChildren(out, seen, new File("/mnt"));
+        addChildren(out, seen, new File("/mnt/media_rw"));
+        addChildren(out, seen, new File("/mnt/usb_storage"));
+        addChildren(out, seen, new File("/storage/usbotg"));
+        addChildren(out, seen, new File("/usb"));
+        BufferedReader reader = null;
+        try {
+            reader = new BufferedReader(new InputStreamReader(new FileInputStream("/proc/mounts"), "UTF-8"));
+            String line;
+            while ((line = reader.readLine()) != null) {
+                String[] parts = line.split(" ");
+                if (parts.length < 2) continue;
+                String point = parts[1].replace("\\040", " ");
+                if (point.startsWith("/mnt") || point.startsWith("/storage") || point.startsWith("/usb") || point.startsWith("/sdcard")) {
+                    addRoot(out, seen, new File(point));
+                }
+            }
+        } catch (Exception ignored) {
+        } finally {
+            if (reader != null) {
+                try {
+                    reader.close();
+                } catch (Exception ignored) {
+                }
+            }
+        }
+        return out;
+    }
+
+    private static void addChildren(List<File> out, Set<String> seen, File dir) {
+        File[] kids = listFiles(dir);
+        if (kids == null) return;
+        for (File kid : kids) addRoot(out, seen, kid);
+    }
+
+    public static File[] listFiles(final File dir) {
+        if (dir == null) return null;
+        final File[][] found = new File[1][];
+        final boolean[] done = new boolean[1];
+        Thread worker = new Thread(new Runnable() {
+            @Override
+            public void run() {
+                File[] rows = null;
+                try {
+                    rows = dir.listFiles();
+                } catch (Exception ignored) {
+                }
+                synchronized (found) {
+                    found[0] = rows;
+                    done[0] = true;
+                    found.notifyAll();
+                }
+            }
+        });
+        worker.setDaemon(true);
+        worker.start();
+        synchronized (found) {
+            long end = System.currentTimeMillis() + 2000;
+            while (!done[0]) {
+                long wait = end - System.currentTimeMillis();
+                if (wait <= 0) break;
+                try {
+                    found.wait(wait);
+                } catch (InterruptedException ignored) {
+                    break;
+                }
+            }
+        }
+        return done[0] ? found[0] : null;
+    }
+
+    private static void addRoot(List<File> out, Set<String> seen, File file) {
+        if (file == null || !file.isDirectory()) return;
+        String name = file.getName();
+        if ("self".equals(name) || "legacy".equals(name)) return;
+        String key;
+        try {
+            key = file.getCanonicalPath();
+        } catch (Exception error) {
+            key = file.getAbsolutePath();
+        }
+        if (!seen.add(key)) return;
+        out.add(file);
+    }
+
     public static File find() {
         Set<File> roots = new LinkedHashSet<File>();
         File primary = Environment.getExternalStorageDirectory();

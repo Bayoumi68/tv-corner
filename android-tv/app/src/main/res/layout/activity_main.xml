@@ -7,14 +7,17 @@
         android:id="@+id/browse"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:orientation="vertical"
-        android:padding="10dp">
+        android:orientation="vertical">
 
         <LinearLayout
+            android:id="@+id/toolbar"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:gravity="center_vertical"
-            android:orientation="horizontal">
+            android:orientation="horizontal"
+            android:paddingLeft="10dp"
+            android:paddingTop="8dp"
+            android:paddingRight="10dp">
 
             <TextView
                 android:layout_width="wrap_content"
@@ -33,6 +36,21 @@
                 android:paddingRight="16dp"
                 android:textColor="@color/muted"
                 android:textSize="16sp" />
+
+            <Button
+                android:id="@+id/add_playlist"
+                android:layout_width="wrap_content"
+                android:layout_height="40dp"
+                android:layout_marginRight="6dp"
+                android:background="@drawable/row_bg"
+                android:minWidth="0dp"
+                android:paddingLeft="12dp"
+                android:paddingRight="12dp"
+                android:text="Playlists"
+                android:textAllCaps="false"
+                android:textColor="@color/cream"
+                android:textSize="15sp"
+                android:visibility="gone" />
 
             <Button
                 android:id="@+id/open_search"
@@ -104,27 +122,79 @@
                 android:textSize="15sp" />
         </LinearLayout>
 
-        <LinearLayout
+        <FrameLayout
             android:id="@+id/home"
             android:layout_width="match_parent"
             android:layout_height="0dp"
             android:layout_weight="1"
-            android:gravity="center"
-            android:orientation="vertical"
-            android:padding="24dp">
+            android:background="@drawable/space_bg">
+
+            <tv.corner.app.StarField
+                android:id="@+id/stars"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:gravity="center_horizontal"
+                android:orientation="vertical"
+                android:paddingLeft="36dp"
+                android:paddingTop="18dp"
+                android:paddingRight="36dp"
+                android:paddingBottom="12dp">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="T V    C O R N E R"
+                android:textColor="#f4f7fb"
+                android:textSize="34sp"
+                android:textStyle="bold" />
+
+            <View
+                android:layout_width="220dp"
+                android:layout_height="1dp"
+                android:layout_marginTop="10dp"
+                android:background="#e7c27a" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:text="created by"
+                android:textColor="#e7c9a4"
+                android:textSize="13sp" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:text="Bayoumi   &amp;   Grok"
+                android:textColor="#f3e2c4"
+                android:textSize="20sp"
+                android:textStyle="bold" />
+
+            <View
+                android:layout_width="220dp"
+                android:layout_height="1dp"
+                android:layout_marginTop="10dp"
+                android:background="#c47a8a" />
 
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:layout_marginTop="16dp"
                 android:orientation="horizontal">
 
                 <LinearLayout
                     android:id="@+id/open_live"
                     android:layout_width="0dp"
-                    android:layout_height="140dp"
-                    android:layout_margin="8dp"
+                    android:layout_height="112dp"
+                    android:layout_margin="10dp"
                     android:layout_weight="1"
-                    android:background="@drawable/tile_bg"
+                    android:background="@drawable/home_live"
                     android:clickable="true"
                     android:focusable="true"
                     android:gravity="center"
@@ -150,10 +220,10 @@
                 <LinearLayout
                     android:id="@+id/open_movies"
                     android:layout_width="0dp"
-                    android:layout_height="140dp"
-                    android:layout_margin="8dp"
+                    android:layout_height="112dp"
+                    android:layout_margin="10dp"
                     android:layout_weight="1"
-                    android:background="@drawable/tile_bg"
+                    android:background="@drawable/home_movies"
                     android:clickable="true"
                     android:focusable="true"
                     android:gravity="center"
@@ -185,10 +255,10 @@
                 <LinearLayout
                     android:id="@+id/open_series"
                     android:layout_width="0dp"
-                    android:layout_height="140dp"
-                    android:layout_margin="8dp"
+                    android:layout_height="112dp"
+                    android:layout_margin="10dp"
                     android:layout_weight="1"
-                    android:background="@drawable/tile_bg"
+                    android:background="@drawable/home_series"
                     android:clickable="true"
                     android:focusable="true"
                     android:gravity="center"
@@ -214,10 +284,10 @@
                 <LinearLayout
                     android:id="@+id/open_favs"
                     android:layout_width="0dp"
-                    android:layout_height="140dp"
-                    android:layout_margin="8dp"
+                    android:layout_height="112dp"
+                    android:layout_margin="10dp"
                     android:layout_weight="1"
-                    android:background="@drawable/tile_bg"
+                    android:background="@drawable/home_favs"
                     android:clickable="true"
                     android:focusable="true"
                     android:gravity="center"
@@ -240,7 +310,23 @@
                         android:textSize="14sp" />
                 </LinearLayout>
             </LinearLayout>
-        </LinearLayout>
+
+            <TextView
+                android:id="@+id/home_server"
+                android:layout_width="wrap_content"
+                android:layout_height="36dp"
+                android:layout_marginTop="6dp"
+                android:background="@drawable/row_bg"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center"
+                android:paddingLeft="16dp"
+                android:paddingRight="16dp"
+                android:text="Server"
+                android:textColor="#9eb0c8"
+                android:textSize="14sp" />
+            </LinearLayout>
+        </FrameLayout>
 
         <LinearLayout
             android:id="@+id/split"
@@ -248,6 +334,7 @@
             android:layout_height="0dp"
             android:layout_weight="1"
             android:orientation="horizontal"
+            android:padding="8dp"
             android:visibility="gone">
 
             <LinearLayout
@@ -502,9 +589,31 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
-                android:text="Put tvcorner.txt on the USB stick. Three lines: server, username, password. Or press Read USB."
+                android:text="Put the login file or the M3U on a USB stick, then pick it below. Or type the server by hand."
                 android:textColor="@color/muted"
                 android:textSize="16sp" />
+
+            <Button
+                android:id="@+id/pick_login"
+                android:layout_width="match_parent"
+                android:layout_height="52dp"
+                android:layout_marginTop="16dp"
+                android:background="@drawable/button_bg"
+                android:text="Choose login file"
+                android:textAllCaps="false"
+                android:textColor="@color/ink"
+                android:textSize="18sp" />
+
+            <Button
+                android:id="@+id/pick_m3u"
+                android:layout_width="match_parent"
+                android:layout_height="52dp"
+                android:layout_marginTop="8dp"
+                android:background="@drawable/button_bg"
+                android:text="Choose M3U file"
+                android:textAllCaps="false"
+                android:textColor="@color/ink"
+                android:textSize="18sp" />
 
             <Button
                 android:id="@+id/read_usb"
@@ -636,6 +745,149 @@
                 android:textSize="16sp" />
         </LinearLayout>
     </ScrollView>
+
+    <LinearLayout
+        android:id="@+id/file_pick"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@color/bg"
+        android:clickable="true"
+        android:focusable="true"
+        android:focusableInTouchMode="true"
+        android:orientation="vertical"
+        android:padding="16dp"
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/file_pick_title"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Choose a file"
+            android:textColor="@color/cream"
+            android:textSize="22sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/file_pick_path"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingTop="6dp"
+            android:paddingBottom="4dp"
+            android:textColor="@color/muted"
+            android:textSize="14sp" />
+
+        <TextView
+            android:id="@+id/file_pick_status"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingBottom="8dp"
+            android:textColor="@color/gold"
+            android:textSize="15sp" />
+
+        <LinearLayout
+            android:id="@+id/file_pick_tools"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:paddingBottom="8dp">
+
+            <Button
+                android:id="@+id/file_pick_up"
+                style="?android:attr/borderlessButtonStyle"
+                android:layout_width="0dp"
+                android:layout_height="40dp"
+                android:layout_weight="1"
+                android:background="@drawable/row_bg"
+                android:text="Up"
+                android:textAllCaps="false"
+                android:textColor="@color/cream"
+                android:textSize="15sp" />
+
+            <Button
+                android:id="@+id/file_pick_find"
+                style="?android:attr/borderlessButtonStyle"
+                android:layout_width="0dp"
+                android:layout_height="40dp"
+                android:layout_marginLeft="6dp"
+                android:layout_weight="1"
+                android:background="@drawable/row_bg"
+                android:text="Find"
+                android:textAllCaps="false"
+                android:textColor="@color/cream"
+                android:textSize="15sp" />
+
+            <Button
+                android:id="@+id/file_pick_add"
+                style="?android:attr/borderlessButtonStyle"
+                android:layout_width="0dp"
+                android:layout_height="40dp"
+                android:layout_weight="1"
+                android:background="@drawable/row_bg"
+                android:text="Add"
+                android:textAllCaps="false"
+                android:textColor="@color/cream"
+                android:textSize="15sp"
+                android:visibility="gone" />
+
+            <Button
+                android:id="@+id/file_pick_update"
+                style="?android:attr/borderlessButtonStyle"
+                android:layout_width="0dp"
+                android:layout_height="40dp"
+                android:layout_marginLeft="6dp"
+                android:layout_weight="1"
+                android:background="@drawable/row_bg"
+                android:text="Update"
+                android:textAllCaps="false"
+                android:textColor="@color/cream"
+                android:textSize="15sp"
+                android:visibility="gone" />
+
+            <Button
+                android:id="@+id/file_pick_delete"
+                style="?android:attr/borderlessButtonStyle"
+                android:layout_width="0dp"
+                android:layout_height="40dp"
+                android:layout_marginLeft="6dp"
+                android:layout_weight="1"
+                android:background="@drawable/row_bg"
+                android:text="Delete"
+                android:textAllCaps="false"
+                android:textColor="@color/cream"
+                android:textSize="15sp"
+                android:visibility="gone" />
+        </LinearLayout>
+
+        <FrameLayout
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:minHeight="220dp">
+
+            <ScrollView
+                android:id="@+id/file_pick_scroll"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:fillViewport="true">
+
+                <LinearLayout
+                    android:id="@+id/file_pick_list"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical" />
+            </ScrollView>
+
+            <LinearLayout
+                android:id="@+id/file_pick_keys"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_gravity="bottom"
+                android:background="@color/bg"
+                android:orientation="vertical"
+                android:paddingTop="6dp"
+                android:visibility="gone" />
+        </FrameLayout>
+    </LinearLayout>
 
     <TextView
         android:id="@+id/toast"
