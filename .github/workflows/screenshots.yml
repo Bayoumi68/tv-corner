@@ -9,7 +9,7 @@ on:
 
 jobs:
   capture:
-    runs-on: ubuntu-latest
+    runs-on: macos-latest
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
@@ -35,7 +35,7 @@ jobs:
         working-directory: android-tv
         run: chmod +x gradlew && ./gradlew assembleDebug --no-daemon
       - name: Sample clip
-        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+        run: brew install ffmpeg
       - name: Capture screens
         uses: reactivecircus/android-emulator-runner@v2
         with:
