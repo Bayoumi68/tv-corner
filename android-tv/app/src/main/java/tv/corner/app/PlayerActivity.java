@@ -45,6 +45,7 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback {
     private boolean fillFrame;
     private int watchedMs;
     private long watchStarted;
+    private boolean remembered;
     private String failReason = "Could not open this video";
     private boolean timedOut;
     private boolean began;
@@ -840,6 +841,15 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback {
     }
 
     @Override
+    protected void onPause() {
+        super.onPause();
+        if (isFinishing() && !remembered) {
+            remembered = true;
+            remember();
+        }
+    }
+
+    @Override
     protected void onStop() {
         super.onStop();
         if (player != null && ready && !paused) {
@@ -865,7 +875,7 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback {
 
     @Override
     protected void onDestroy() {
-        remember();
+        if (!remembered) remember();
         handler.removeCallbacks(giveUp);
         handler.removeCallbacks(hideBar);
         handler.removeCallbacks(clock);

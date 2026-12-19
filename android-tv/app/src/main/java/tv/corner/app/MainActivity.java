@@ -1644,6 +1644,10 @@ public class MainActivity extends Activity {
             View child = groups.getChildAt(i);
             if (!(child instanceof TextView)) continue;
             TextView item = (TextView) child;
+            if (item.getTag() instanceof String) {
+                List<Channel> members = currentTree.get(item.getTag());
+                if (members != null) item.setText(item.getTag() + "    " + members.size());
+            }
             boolean selected = item.getTag() != null && item.getTag().equals(selectedGroup) && !searchSpansSection();
             item.setActivated(selected);
             if (!item.hasFocus()) item.setTextColor(selected ? 0xFFFFFFFF : 0xFF8E98AB);
@@ -2846,6 +2850,16 @@ public class MainActivity extends Activity {
     protected void onStart() {
         super.onStart();
         if (home.getVisibility() == View.VISIBLE) ((StarField) findViewById(R.id.stars)).setRunning(true);
+    }
+
+    @Override
+    protected void onRestart() {
+        super.onRestart();
+        // Back from the player: refresh "Continue watching" right away.
+        if (split.getVisibility() == View.VISIBLE && !loading) {
+            restoreFocus = true;
+            renderGroups();
+        }
     }
 
     @Override
