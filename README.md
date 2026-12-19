@@ -2,7 +2,9 @@
 
 TV Corner is an IPTV player for old Android TVs. It is built for a remote, a weak processor, and a small amount of memory. The interface stays in English. Live TV, movies, and series come from an Xtream Codes server or an M3U playlist.
 
-The installable app is in [`android-tv`](android-tv). It targets Android 4.4 (API 19) and up, and it appears both in the normal launcher and on the Android TV launcher.
+The installable app is in [`android-tv`](android-tv). It targets Android 4.4 (API 19) and up, and it appears both in the normal launcher and on the Android TV launcher. It also works on phones by touch, in portrait and landscape.
+
+Download the latest APK from the [Releases page](https://github.com/Bayoumi68/tv-corner/releases/latest).
 
 ## Screenshots
 
@@ -28,6 +30,19 @@ Live TV groups, then the channel rows with their logos.
 </p>
 
 The on-screen keyboard, and Favorites. This sample pass did not leave a title saved, so the favorites list is empty.
+
+## On a phone
+
+On a phone the same app switches to touch: tap to open, the phone's own keyboard for search, and a player that keeps the video's real shape. The television look and remote control stay as they are.
+
+<p>
+<img src="docs/screenshots/phone/portrait-home.png" width="200" alt="Phone home, portrait">
+<img src="docs/screenshots/phone/portrait-channels.png" width="200" alt="Phone channels, portrait">
+<img src="docs/screenshots/phone/portrait-player.png" width="200" alt="Phone player, portrait">
+</p>
+<p>
+<img src="docs/screenshots/phone/landscape-channels.png" width="620" alt="Phone channels, landscape">
+</p>
 
 ## What you can do
 
@@ -92,7 +107,7 @@ cd android-tv
 ./gradlew assembleDebug
 ```
 
-The debug package is written to `android-tv/app/build/outputs/apk/debug/app-debug.apk`. The application id is `tv.corner.app`. Current version: 3.20 (version code 41).
+The debug package is written to `android-tv/app/build/outputs/apk/debug/app-debug.apk`. The application id is `tv.corner.app`. Current version: 3.23 (version code 44).
 
 Debug builds, including the CI artifact, are signed with `android-tv/debug.keystore` (alias `androiddebugkey`, store and key password `android`). JAR (v1) signing stays on for Android 4.4. A copy installed from an older certificate, including the published 3.18 APK, has to be removed once. After that, later debug builds update in place.
 
