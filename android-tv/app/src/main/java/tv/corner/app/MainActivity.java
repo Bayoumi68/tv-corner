@@ -330,7 +330,7 @@ public class MainActivity extends Activity {
             @Override
             public void afterTextChanged(Editable s) {
                 search.removeCallbacks(runSearch);
-                search.postDelayed(runSearch, 0);
+                search.postDelayed(runSearch, s.toString().trim().length() == 0 ? 0 : 350);
                 placeCaret();
             }
         });
@@ -1153,18 +1153,23 @@ public class MainActivity extends Activity {
         if (moveToPanel) focusSaved();
     }
 
+    private boolean searchSpansSection() {
+        return seriesStep == 0 && text(search).length() > 0;
+    }
+
     private void paintGroupViews() {
         for (int i = 0; i < groups.getChildCount(); i++) {
             View child = groups.getChildAt(i);
             if (!(child instanceof TextView)) continue;
             TextView item = (TextView) child;
-            boolean selected = item.getTag() != null && item.getTag().equals(selectedGroup);
+            boolean selected = item.getTag() != null && item.getTag().equals(selectedGroup) && !searchSpansSection();
             item.setActivated(selected);
             if (!item.hasFocus()) item.setTextColor(selected ? 0xFFFFFFFF : 0xFF8E98AB);
         }
     }
 
     private void showCurrentPanel() {
+        paintGroupViews();
         TextView heading = findViewById(R.id.panel_title);
         heading.setText(crumb());
         int shown = 0;
@@ -1292,6 +1297,28 @@ public class MainActivity extends Activity {
         if (imm != null && search != null) imm.hideSoftInputFromWindow(search.getWindowToken(), 0);
     }
 
+    private boolean isBottomKeyRow(View focus) {
+        if (keys.getChildCount() == 0) return false;
+        View bottom = keys.getChildAt(keys.getChildCount() - 1);
+        return focus == bottom || isInside(bottom, focus);
+    }
+
+    private void flushSearch() {
+        if (search == null) return;
+        search.removeCallbacks(runSearch);
+        if (text(search).length() > 0) runSearch.run();
+    }
+
+    private void finishKeys() {
+        flushSearch();
+        hideKeys();
+        if (text(search).length() > 0 && panel.getChildCount() > 0) {
+            panel.getChildAt(0).requestFocus();
+        } else {
+            searchBox.requestFocus();
+        }
+    }
+
     private View firstKey() {
         for (int r = 0; r < keys.getChildCount(); r++) {
             View row = keys.getChildAt(r);
@@ -1338,12 +1365,14 @@ public class MainActivity extends Activity {
         TextView del = key("delete", "del");
         TextView clear = key("clear", "clear");
         TextView lang = key("en".equals(keyMode) ? "ع" : "ar".equals(keyMode) ? "123" : "abc", "lang");
+        TextView done = key("ar".equals(keyMode) ? "تم" : "Done", "done");
         tools.addView(space);
         tools.addView(del);
         tools.addView(clear);
         tools.addView(lang);
+        tools.addView(done);
         keys.addView(tools);
-        grid[rows.length] = new TextView[] { space, del, clear, lang };
+        grid[rows.length] = new TextView[] { space, del, clear, lang, done };
         for (int r = 0; r < grid.length; r++) {
             for (int c = 0; c < grid[r].length; c++) {
                 TextView key = grid[r][c];
@@ -1396,6 +1425,8 @@ public class MainActivity extends Activity {
                     if (current.length() > 0) search.setText(current.substring(0, current.length() - 1));
                 } else if ("clear".equals(value)) {
                     search.setText("");
+                } else if ("done".equals(value)) {
+                    finishKeys();
                 } else if ("lang".equals(value)) {
                     keyMode = "en".equals(keyMode) ? "ar" : "ar".equals(keyMode) ? "num" : "en";
                     fillKeys();
@@ -1410,6 +1441,7 @@ public class MainActivity extends Activity {
     }
 
     private void closePanel() {
+        paintGroupViews();
         panel.removeAllViews();
         TextView heading = findViewById(R.id.panel_title);
         heading.setText(sectionTitle(section) + "   ·   " + selectedGroup);
@@ -2144,6 +2176,14 @@ public class MainActivity extends Activity {
             else if (event.getKeyCode() == KeyEvent.KEYCODE_DPAD_UP) direction = View.FOCUS_UP;
             else if (event.getKeyCode() == KeyEvent.KEYCODE_DPAD_DOWN) direction = View.FOCUS_DOWN;
             View focus = getCurrentFocus();
+            if (direction == View.FOCUS_DOWN && focus != null && isInside(keys, focus) && isBottomKeyRow(focus) && text(search).length() > 0) {
+                flushSearch();
+                if (panel.getChildCount() > 0) {
+                    hideKeys();
+                    panel.getChildAt(0).requestFocus();
+                    return true;
+                }
+            }
             if (direction != 0 && focus != null && isInside(keys, focus)) {
                 View next = focus.focusSearch(direction);
                 if (next == null || !isInside(keys, next)) return true;
@@ -2204,11 +2244,20 @@ public class MainActivity extends Activity {
         }
         View focus = getCurrentFocus();
         if (keys.getVisibility() == View.VISIBLE) {
+            flushSearch();
             hideKeys();
-            focusGroup(selectedGroup);
+            if (text(search).length() > 0 && panel.getChildCount() > 0) {
+                panel.getChildAt(0).requestFocus();
+            } else {
+                focusGroup(selectedGroup);
+            }
             return;
         }
         if (text(search).length() > 0 && seriesStep == 0) {
+            if (focus != null && isInside(panel, focus)) {
+                searchBox.requestFocus();
+                return;
+            }
             search.setText("");
             return;
         }
