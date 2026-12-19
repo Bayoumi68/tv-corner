@@ -367,6 +367,53 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback {
     public void onConfigurationChanged(android.content.res.Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
         if (phone) layoutPhoneControls();
+        if (phone) {
+            final View video = findViewById(R.id.video);
+            if (video != null) video.post(new Runnable() {
+                @Override
+                public void run() {
+                    fitPhoneVideo();
+                }
+            });
+        }
+    }
+
+    private int phoneVideoWidth;
+    private int phoneVideoHeight;
+
+    /**
+     * Phone only: keep the video's real aspect ratio (letterbox, centered) instead of
+     * stretching it to the screen, in portrait and landscape. TV keeps the full-screen surface.
+     */
+    private void fitPhoneVideo() {
+        if (!phone) return;
+        final View video = findViewById(R.id.video);
+        if (video == null || !(video.getParent() instanceof View)) return;
+        View parent = (View) video.getParent();
+        int pw = parent.getWidth();
+        int ph = parent.getHeight();
+        if (pw <= 0 || ph <= 0) return;
+        int vw = phoneVideoWidth;
+        int vh = phoneVideoHeight;
+        if (fillFrame && vw > 0 && vh > 0) {
+            // Fill: keep aspect, crop the overflow.
+            float scale = Math.max(pw / (float) vw, ph / (float) vh);
+            vw = Math.round(vw * scale);
+            vh = Math.round(vh * scale);
+        } else if (vw > 0 && vh > 0) {
+            float scale = Math.min(pw / (float) vw, ph / (float) vh);
+            vw = Math.round(vw * scale);
+            vh = Math.round(vh * scale);
+        } else {
+            return;
+        }
+        android.widget.FrameLayout.LayoutParams lp = (android.widget.FrameLayout.LayoutParams) video.getLayoutParams();
+        if (lp.width != vw || lp.height != vh || lp.gravity != android.view.Gravity.CENTER) {
+            lp.width = vw;
+            lp.height = vh;
+            lp.gravity = android.view.Gravity.CENTER;
+            video.setLayoutParams(lp);
+        }
     }
 
     private View phoneBack;
@@ -400,7 +447,9 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback {
     }
 
     @Override
-    public void surfaceChanged(SurfaceHolder surfaceHolder, int format, int width, int height) {}
+    public void surfaceChanged(SurfaceHolder surfaceHolder, int format, int width, int height) {
+        if (phone) fitPhoneVideo();
+    }
 
     @Override
     public void surfaceDestroyed(SurfaceHolder surfaceHolder) {
@@ -443,6 +492,15 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback {
         player.setAudioStreamType(AudioManager.STREAM_MUSIC);
         player.setScreenOnWhilePlaying(true);
         if (holder != null) player.setDisplay(holder);
+        player.setOnVideoSizeChangedListener(new MediaPlayer.OnVideoSizeChangedListener() {
+            @Override
+            public void onVideoSizeChanged(MediaPlayer mp, int width, int height) {
+                if (!phone || width <= 0 || height <= 0) return;
+                phoneVideoWidth = width;
+                phoneVideoHeight = height;
+                fitPhoneVideo();
+            }
+        });
         player.setOnPreparedListener(new MediaPlayer.OnPreparedListener() {
             @Override
             public void onPrepared(MediaPlayer mp) {
@@ -861,6 +919,7 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback {
     private void toggleFit() {
         fillFrame = !fillFrame;
         fitButton.setText(fillFrame ? "Fit" : "Fill");
+        if (phone) fitPhoneVideo();
         if (player != null && ready) {
             try {
                 player.setVideoScalingMode(fillFrame

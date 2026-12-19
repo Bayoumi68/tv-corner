@@ -394,6 +394,12 @@ public class MainActivity extends Activity {
 
     private void openPhoneSearch() {
         if (keys.getVisibility() == View.VISIBLE) hideKeys();
+        if (phonePortrait() && split.getVisibility() == View.VISIBLE && !panelOpen && seriesStep == 0
+                && text(search).length() == 0) {
+            // Portrait groups screen hides the panel (and the search box inside it).
+            panelOpen = true;
+            showCurrentPanel();
+        }
         search.requestFocus();
         search.setSelection(raw(search).length());
         InputMethodManager imm = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
@@ -1617,6 +1623,7 @@ public class MainActivity extends Activity {
             episodes = null;
             seriesStep = 0;
             openSeries = null;
+            unparkSearchForSeries();
             panelLimit = PAGE;
         }
         selectedGroup = name;
@@ -1727,6 +1734,43 @@ public class MainActivity extends Activity {
         if (first != null) first.requestFocus();
         searchBox.setActivated(true);
         placeCaret();
+    }
+
+    /**
+     * A search result was chosen (play, preview, or opening a series/season): put the
+     * keyboard away so it does not stay on screen over the list or the preview.
+     * The search text and the results stay as they are.
+     */
+    private String parkedSeriesQuery;
+    private boolean seriesQueryParked;
+
+    /** A query that found a series must not filter that series' seasons/episodes. */
+    private void parkSearchForSeries() {
+        if (seriesQueryParked || text(search).length() == 0) return;
+        parkedSeriesQuery = raw(search);
+        seriesQueryParked = true;
+        search.removeCallbacks(runSearch);
+        search.setText("");
+        search.removeCallbacks(runSearch);
+    }
+
+    private void unparkSearchForSeries() {
+        if (!seriesQueryParked) return;
+        seriesQueryParked = false;
+        String q = parkedSeriesQuery == null ? "" : parkedSeriesQuery;
+        parkedSeriesQuery = null;
+        search.setText(q);
+        search.removeCallbacks(runSearch);
+    }
+
+    private void dismissSearchInput() {
+        if (keys != null && keys.getVisibility() == View.VISIBLE) hideKeys();
+        if (phone) {
+            if (search != null && search.hasFocus()) {
+                hidePhoneKeyboard(search);
+                search.clearFocus();
+            }
+        }
     }
 
     private void hideKeys() {
@@ -1956,6 +2000,7 @@ public class MainActivity extends Activity {
             item.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
+                    dismissSearchInput();
                     focusByPlace.put(placeKey(), "season:" + season);
                     String leaving = placeKey();
                     limitByPlace.put(leaving, panelLimit);
@@ -2085,6 +2130,7 @@ public class MainActivity extends Activity {
             @Override
             public void onClick(View v) {
                 if (android.os.SystemClock.uptimeMillis() < skipClickUntil) return;
+                dismissSearchInput();
                 if (channel.id.startsWith("series:")) {
                     openEpisodes(channel);
                     return;
@@ -2464,6 +2510,7 @@ public class MainActivity extends Activity {
                             openSeries = series;
                             seriesStep = 1;
                             seasonName = "";
+                            parkSearchForSeries();
                             Integer savedLimit = limitByPlace.get(placeKey());
                             panelLimit = savedLimit == null ? PAGE : savedLimit.intValue();
                             String savedFocus = focusByPlace.get(placeKey());
@@ -2510,6 +2557,7 @@ public class MainActivity extends Activity {
             seriesStep = 0;
             episodes = null;
             openSeries = null;
+            unparkSearchForSeries();
             seasonName = "";
             Integer savedLimit = limitByPlace.get(placeKey());
             panelLimit = savedLimit == null ? PAGE : savedLimit.intValue();
