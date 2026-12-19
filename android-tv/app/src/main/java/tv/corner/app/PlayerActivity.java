@@ -56,6 +56,7 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback {
     private View nextCard;
     private TextView nextLabel;
     private TextView fitButton;
+    private boolean phone;
     private final ArrayList<String> ids = new ArrayList<String>();
     private final ArrayList<String> names = new ArrayList<String>();
     private final ArrayList<String> urls = new ArrayList<String>();
@@ -74,7 +75,10 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback {
     private final Runnable hideBar = new Runnable() {
         @Override
         public void run() {
-            if (controls != null && ready) controls.setVisibility(View.GONE);
+            if (controls != null && ready) {
+                controls.setVisibility(View.GONE);
+                if (phone && phoneBack != null) phoneBack.setVisibility(View.GONE);
+            }
         }
     };
     private final Runnable applySeek = new Runnable() {
@@ -102,6 +106,7 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        phone = PhoneMode.isPhone(this);
         setContentView(R.layout.activity_player);
         message = findViewById(R.id.player_message);
         controls = findViewById(R.id.player_controls);
@@ -235,6 +240,7 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback {
                 cancelNext();
             }
         });
+        if (phone) setupPhoneTouch();
         if (url == null || url.length() == 0) {
             message.setText("Missing stream");
             return;
@@ -245,6 +251,125 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback {
         holder.addCallback(this);
         message.setText("Opening…");
     }
+
+    /** Phone only: a tap on the picture shows or hides the controls, and a Back button leaves the player. */
+    private void setupPhoneTouch() {
+        final View video = findViewById(R.id.video);
+        video.setClickable(true);
+        video.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (listPanel.getVisibility() == View.VISIBLE) {
+                    listPanel.setVisibility(View.GONE);
+                    return;
+                }
+                if (nextCard.getVisibility() == View.VISIBLE || resumePanel.getVisibility() == View.VISIBLE) return;
+                if (controls.getVisibility() == View.VISIBLE) {
+                    controls.setVisibility(View.GONE);
+                    handler.removeCallbacks(hideBar);
+                } else {
+                    showBar(0);
+                }
+            }
+        });
+        android.widget.FrameLayout root = (android.widget.FrameLayout) controls.getParent();
+        float density = getResources().getDisplayMetrics().density;
+        TextView back = new TextView(this);
+        back.setText("‹  Back");
+        back.setTextColor(0xFFF4F1E6);
+        back.setTextSize(16);
+        back.setGravity(android.view.Gravity.CENTER);
+        back.setBackgroundResource(R.drawable.row_bg);
+        back.setPadding(Math.round(14 * density), 0, Math.round(14 * density), 0);
+        back.setClickable(true);
+        android.widget.FrameLayout.LayoutParams lp = new android.widget.FrameLayout.LayoutParams(
+                android.widget.FrameLayout.LayoutParams.WRAP_CONTENT, Math.round(44 * density));
+        lp.gravity = android.view.Gravity.TOP | android.view.Gravity.LEFT;
+        lp.leftMargin = Math.round(12 * density);
+        lp.topMargin = Math.round(12 * density);
+        back.setLayoutParams(lp);
+        back.setVisibility(View.GONE);
+        back.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                finish();
+            }
+        });
+        root.addView(back);
+        phoneBack = back;
+        layoutPhoneControls();
+    }
+
+    private final int[] phoneButtons = new int[] {
+            R.id.player_list_open, R.id.player_prev, R.id.player_back, R.id.player_pause,
+            R.id.player_restart, R.id.player_fwd, R.id.player_next, R.id.player_fit };
+
+    /** Phone only: keep the control labels on one line. Portrait gets two rows of four buttons. */
+    private void layoutPhoneControls() {
+        if (!phone) return;
+        float density = getResources().getDisplayMetrics().density;
+        boolean portrait = getResources().getConfiguration().orientation == android.content.res.Configuration.ORIENTATION_PORTRAIT;
+        View pause = findViewById(R.id.player_pause);
+        if (!(pause.getParent() instanceof LinearLayout)) return;
+        LinearLayout row = (LinearLayout) pause.getParent();
+        if (phoneSecondRow == null) {
+            phoneSecondRow = new LinearLayout(this);
+            phoneSecondRow.setOrientation(LinearLayout.HORIZONTAL);
+            phoneSecondRow.setGravity(android.view.Gravity.CENTER);
+            phoneSecondRow.setLayoutParams(new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        }
+        for (int i = 0; i < phoneButtons.length; i++) {
+            TextView button = findViewById(phoneButtons[i]);
+            button.setSingleLine(true);
+            button.setTextSize(portrait ? 14 : 15);
+            button.setPadding(0, 0, 0, 0);
+            LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) button.getLayoutParams();
+            int margin = Math.round((portrait ? 3 : 4) * density);
+            lp.setMargins(margin, margin, margin, margin);
+            button.setLayoutParams(lp);
+            boolean second = portrait && i >= 4;
+            LinearLayout want = second ? phoneSecondRow : row;
+            if (button.getParent() != want) {
+                ((LinearLayout) button.getParent()).removeView(button);
+                if (second) {
+                    want.addView(button);
+                } else {
+                    // put it back in order among the first-row buttons
+                    int at = 0;
+                    for (int j = 0; j < i; j++) {
+                        View earlier = findViewById(phoneButtons[j]);
+                        if (earlier.getParent() == row) at = row.indexOfChild(earlier) + 1;
+                    }
+                    row.addView(button, at);
+                }
+            }
+        }
+        android.view.ViewGroup box = (android.view.ViewGroup) row.getParent();
+        if (portrait) {
+            if (phoneSecondRow.getParent() == null) box.addView(phoneSecondRow, box.indexOfChild(row) + 1);
+        } else if (phoneSecondRow.getParent() != null) {
+            box.removeView(phoneSecondRow);
+        }
+        int screen = getResources().getDisplayMetrics().widthPixels;
+        View list = findViewById(R.id.player_list);
+        if (list.getLayoutParams().width > screen) list.getLayoutParams().width = screen;
+        View resume = findViewById(R.id.player_resume);
+        int maxCard = screen - Math.round(32 * density);
+        if (resume.getLayoutParams().width > maxCard) resume.getLayoutParams().width = maxCard;
+        View next = findViewById(R.id.player_nextcard);
+        if (next.getLayoutParams().width > maxCard) next.getLayoutParams().width = maxCard;
+        list.requestLayout();
+    }
+
+    private LinearLayout phoneSecondRow;
+
+    @Override
+    public void onConfigurationChanged(android.content.res.Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        if (phone) layoutPhoneControls();
+    }
+
+    private View phoneBack;
 
     private void readQueue() {
         ArrayList<String> extraIds = getIntent().getStringArrayListExtra("ids");
@@ -514,6 +639,7 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback {
 
     private void showBar(int focusId) {
         controls.setVisibility(View.VISIBLE);
+        if (phone && phoneBack != null) phoneBack.setVisibility(View.VISIBLE);
         titleView.setText(channelName);
         paintPause();
         paintTime();
@@ -602,6 +728,7 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback {
             }
             if (controls.getVisibility() == View.VISIBLE) {
                 controls.setVisibility(View.GONE);
+                if (phone && phoneBack != null) phoneBack.setVisibility(View.GONE);
                 handler.removeCallbacks(hideBar);
                 return true;
             }
@@ -781,6 +908,7 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback {
         if (!listBuilt) buildList();
         listPanel.setVisibility(View.VISIBLE);
         controls.setVisibility(View.GONE);
+        if (phone && phoneBack != null) phoneBack.setVisibility(View.GONE);
         handler.removeCallbacks(hideBar);
     }
 

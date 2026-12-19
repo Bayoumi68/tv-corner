@@ -64,6 +64,8 @@ public class MainActivity extends Activity {
     private Channel previewChannel;
     private boolean previewHold;
     private MediaPlayer previewPlayer;
+    private boolean phone;
+    private EditText pickFilter;
 
     private View browse;
     private View connect;
@@ -100,6 +102,11 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        phone = PhoneMode.isPhone(this);
+        if (phone) {
+            getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+                    | android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN);
+        }
         setContentView(R.layout.activity_main);
         ((TextView) findViewById(R.id.app_version)).setText("v" + BuildConfig.VERSION_NAME);
         store = Store.load(this);
@@ -116,17 +123,22 @@ public class MainActivity extends Activity {
         searchBox = findViewById(R.id.search_box);
         caret = findViewById(R.id.search_caret);
         keys = findViewById(R.id.keys);
-        search.setInputType(android.text.InputType.TYPE_NULL);
+        if (phone) {
+            setupPhoneSearch();
+        } else {
+            search.setInputType(android.text.InputType.TYPE_NULL);
+        }
         searchBox.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                showKeys();
+                if (phone) openPhoneSearch();
+                else showKeys();
             }
         });
         searchBox.setOnFocusChangeListener(new View.OnFocusChangeListener() {
             @Override
             public void onFocusChange(View v, boolean hasFocus) {
-                hideIme();
+                if (!phone) hideIme();
                 placeCaret();
             }
         });
@@ -192,6 +204,10 @@ public class MainActivity extends Activity {
             public void onClick(View v) {
                 if (split.getVisibility() != View.VISIBLE) {
                     toast("Open a section first");
+                    return;
+                }
+                if (phone) {
+                    openPhoneSearch();
                     return;
                 }
                 searchBox.requestFocus();
@@ -335,7 +351,426 @@ public class MainActivity extends Activity {
             }
         });
 
+        if (phone) setupPhoneLayout();
+        if (phone) makePhoneHomeScrollable();
+
         tryUsb(true);
+    }
+
+    // ---------------------------------------------------------------- phone
+
+    private void setupPhoneSearch() {
+        search.setInputType(android.text.InputType.TYPE_CLASS_TEXT
+                | android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        search.setFocusable(true);
+        search.setFocusableInTouchMode(true);
+        search.setCursorVisible(true);
+        search.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH
+                | android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI
+                | android.view.inputmethod.EditorInfo.IME_FLAG_NO_FULLSCREEN);
+        search.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1));
+        search.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                openPhoneSearch();
+            }
+        });
+        search.setOnEditorActionListener(new TextView.OnEditorActionListener() {
+            @Override
+            public boolean onEditorAction(TextView v, int actionId, KeyEvent event) {
+                if (actionId == android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH
+                        || actionId == android.view.inputmethod.EditorInfo.IME_ACTION_DONE
+                        || (event != null && event.getKeyCode() == KeyEvent.KEYCODE_ENTER && event.getAction() == KeyEvent.ACTION_DOWN)) {
+                    flushSearch();
+                    hidePhoneKeyboard(search);
+                    if (text(search).length() > 0 && panel.getChildCount() > 0) panel.getChildAt(0).requestFocus();
+                    return true;
+                }
+                return false;
+            }
+        });
+        caret.setVisibility(View.GONE);
+    }
+
+    private void openPhoneSearch() {
+        if (keys.getVisibility() == View.VISIBLE) hideKeys();
+        search.requestFocus();
+        search.setSelection(raw(search).length());
+        InputMethodManager imm = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+        if (imm != null) imm.showSoftInput(search, InputMethodManager.SHOW_IMPLICIT);
+    }
+
+    private void hidePhoneKeyboard(View view) {
+        InputMethodManager imm = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+        if (imm != null && view != null) imm.hideSoftInputFromWindow(view.getWindowToken(), 0);
+    }
+
+    private boolean phoneKeyboardShown() {
+        View root = getWindow().getDecorView();
+        android.graphics.Rect visible = new android.graphics.Rect();
+        root.getWindowVisibleDisplayFrame(visible);
+        int covered = root.getHeight() - visible.bottom;
+        return covered > root.getHeight() / 5;
+    }
+
+    private void setupPhoneLayout() {
+        // Toolbar: drop the repeated "TV Corner" label so the buttons fit.
+        View toolbar = findViewById(R.id.toolbar);
+        if (toolbar instanceof ViewGroup && ((ViewGroup) toolbar).getChildCount() > 0) {
+            ((ViewGroup) toolbar).getChildAt(0).setVisibility(View.GONE);
+        }
+        serverTitle.setPadding(0, serverTitle.getPaddingTop(), dp(8), serverTitle.getPaddingBottom());
+        serverTitle.setSingleLine(true);
+        serverTitle.setEllipsize(TextUtils.TruncateAt.END);
+
+        // Connect screen: keep the focused field above the keyboard. A full-screen window
+        // does not resize for the keyboard, so pad the form and scroll the field into view.
+        if (connect instanceof ViewGroup && ((ViewGroup) connect).getChildCount() > 0) {
+            phoneConnectForm = ((ViewGroup) connect).getChildAt(0);
+        }
+        EditText[] fields = new EditText[] { serverField, userField, passField, m3uField };
+        for (EditText field : fields) {
+            field.setOnFocusChangeListener(new View.OnFocusChangeListener() {
+                @Override
+                public void onFocusChange(View v, boolean hasFocus) {
+                    if (hasFocus) schedulePhoneFieldScroll();
+                }
+            });
+            field.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    schedulePhoneFieldScroll();
+                }
+            });
+            // Landscape phones otherwise open the keyboard in full-screen extract mode.
+            field.setImeOptions(field.getImeOptions()
+                    | android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI
+                    | android.view.inputmethod.EditorInfo.IME_FLAG_NO_FULLSCREEN);
+        }
+        connect.getViewTreeObserver().addOnGlobalLayoutListener(new android.view.ViewTreeObserver.OnGlobalLayoutListener() {
+            @Override
+            public void onGlobalLayout() {
+                if (connect.getVisibility() != View.VISIBLE || phoneConnectForm == null) return;
+                int covered = phoneKeyboardCover();
+                int pad = dp(24) + covered;
+                if (phoneConnectForm.getPaddingBottom() != pad) {
+                    phoneConnectForm.setPadding(phoneConnectForm.getPaddingLeft(), phoneConnectForm.getPaddingTop(),
+                            phoneConnectForm.getPaddingRight(), pad);
+                    if (covered > 0) schedulePhoneFieldScroll();
+                }
+            }
+        });
+    }
+
+    private View phoneConnectForm;
+
+    private int phoneKeyboardCover() {
+        View root = getWindow().getDecorView();
+        android.graphics.Rect visible = new android.graphics.Rect();
+        root.getWindowVisibleDisplayFrame(visible);
+        int[] at = new int[2];
+        root.getLocationOnScreen(at);
+        int covered = (at[1] + root.getHeight()) - visible.bottom;
+        if (covered > root.getHeight() / 6) return covered;
+        // A full-screen window does not report the keyboard in its visible frame, so ask
+        // the keyboard itself how tall it is while it is on screen.
+        if (!phoneImeShown()) return 0;
+        int height = phoneImeHeight();
+        return height > root.getHeight() / 6 ? height : 0;
+    }
+
+    private boolean phoneImeShown() {
+        try {
+            android.view.inputmethod.InputMethodManager imm =
+                    (android.view.inputmethod.InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+            View focus = getCurrentFocus();
+            return imm != null && focus instanceof EditText && imm.isActive(focus);
+        } catch (Exception error) {
+            return false;
+        }
+    }
+
+    private int phoneImeHeight() {
+        try {
+            android.view.inputmethod.InputMethodManager imm =
+                    (android.view.inputmethod.InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+            java.lang.reflect.Method method = imm.getClass().getMethod("getInputMethodWindowVisibleHeight");
+            Object value = method.invoke(imm);
+            return value instanceof Integer ? (Integer) value : 0;
+        } catch (Throwable error) {
+            return 0;
+        }
+    }
+
+    private void schedulePhoneFieldScroll() {
+        connect.postDelayed(phoneFieldScroll, 350);
+    }
+
+    private final Runnable phoneFieldScroll = new Runnable() {
+        @Override
+        public void run() {
+            View focus = getCurrentFocus();
+            if (!(connect instanceof android.widget.ScrollView) || !(focus instanceof EditText) || !isInside(connect, focus)) return;
+            int covered = phoneKeyboardCover();
+            if (covered <= 0) return;
+            android.graphics.Rect visible = new android.graphics.Rect();
+            getWindow().getDecorView().getWindowVisibleDisplayFrame(visible);
+            int[] at = new int[2];
+            focus.getLocationOnScreen(at);
+            int fieldBottom = at[1] + focus.getHeight();
+            int limit = visible.bottom - dp(12);
+            if (fieldBottom > limit) {
+                ((android.widget.ScrollView) connect).smoothScrollBy(0, fieldBottom - limit);
+            } else if (at[1] < visible.top + dp(8)) {
+                ((android.widget.ScrollView) connect).smoothScrollBy(0, at[1] - visible.top - dp(8));
+            }
+        }
+    };
+
+    /**
+     * Phone portrait only: while the groups screen is shown the items panel (which holds the
+     * status line) is hidden, so repeat loading and error messages under the GROUPS label.
+     */
+    private void syncPhoneGroupsStatus(boolean groupsShown) {
+        if (status == null || groups == null) return;
+        if (phoneGroupsStatus == null) {
+            if (!groupsShown) return;
+            View column = groupsColumn();
+            if (!(column instanceof LinearLayout)) return;
+            phoneGroupsStatus = new TextView(this);
+            phoneGroupsStatus.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 15);
+            phoneGroupsStatus.setPadding(dp(12), dp(6), dp(12), dp(6));
+            ((LinearLayout) column).addView(phoneGroupsStatus, 1, new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+            status.addTextChangedListener(new android.text.TextWatcher() {
+                @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+                @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
+                @Override public void afterTextChanged(android.text.Editable e) {
+                    if (phoneGroupsStatus != null) copyPhoneGroupsStatus();
+                }
+            });
+        }
+        copyPhoneGroupsStatus();
+        phoneGroupsStatus.setVisibility(groupsShown && phoneGroupsStatus.getText().length() > 0 ? View.VISIBLE : View.GONE);
+    }
+
+    private void copyPhoneGroupsStatus() {
+        phoneGroupsStatus.setText(status.getText());
+        phoneGroupsStatus.setTextColor(status.getCurrentTextColor());
+        boolean groupsShown = phonePortrait() && groupsColumn().getVisibility() == View.VISIBLE
+                && split.getVisibility() == View.VISIBLE;
+        phoneGroupsStatus.setVisibility(groupsShown && phoneGroupsStatus.getText().length() > 0 ? View.VISIBLE : View.GONE);
+    }
+
+    private TextView phoneGroupsStatus;
+
+    private boolean phonePortrait() {
+        return getResources().getConfiguration().orientation == android.content.res.Configuration.ORIENTATION_PORTRAIT;
+    }
+
+    private View groupsColumn() {
+        return (View) groups.getParent().getParent();
+    }
+
+    private View panelColumn() {
+        return (View) panel.getParent().getParent();
+    }
+
+    private static void setColumn(View column, boolean vertical, float weight) {
+        LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) column.getLayoutParams();
+        if (vertical) {
+            lp.width = LinearLayout.LayoutParams.MATCH_PARENT;
+            lp.height = 0;
+        } else {
+            lp.width = 0;
+            lp.height = LinearLayout.LayoutParams.MATCH_PARENT;
+        }
+        lp.weight = weight;
+        column.setLayoutParams(lp);
+    }
+
+    /**
+     * Phone only. Portrait: the groups are their own full-width screen until a group is
+     * opened, then the items fill the width and Back returns to the groups. Landscape:
+     * groups and items side by side. The preview column is left out on phones.
+     */
+    private void applyPhoneBrowseLayout() {
+        if (!phone || !(split instanceof LinearLayout)) return;
+        LinearLayout splitBox = (LinearLayout) split;
+        View groupsCol = groupsColumn();
+        View panelCol = panelColumn();
+        View previewCol = findViewById(R.id.preview);
+        previewCol.setVisibility(View.GONE);
+        boolean portrait = phonePortrait();
+        boolean searching = text(search).length() > 0;
+        boolean itemsShown = panelOpen || seriesStep > 0 || searching;
+        syncPhoneGroupsStatus(portrait && !itemsShown);
+        if (portrait) {
+            splitBox.setOrientation(LinearLayout.VERTICAL);
+            setColumn(groupsCol, true, 1f);
+            setColumn(panelCol, true, 1f);
+            groupsCol.setVisibility(itemsShown ? View.GONE : View.VISIBLE);
+            panelCol.setVisibility(itemsShown ? View.VISIBLE : View.GONE);
+        } else {
+            splitBox.setOrientation(LinearLayout.HORIZONTAL);
+            setColumn(groupsCol, false, 3.2f);
+            setColumn(panelCol, false, 6.8f);
+            groupsCol.setVisibility(View.VISIBLE);
+            panelCol.setVisibility(View.VISIBLE);
+        }
+        panelCol.setPadding(portrait ? 0 : dp(12), panelCol.getPaddingTop(), portrait ? 0 : dp(8), panelCol.getPaddingBottom());
+        layoutPhoneToolbar(portrait);
+    }
+
+    private void layoutPhoneToolbar(boolean portrait) {
+        View toolbar = findViewById(R.id.toolbar);
+        if (!(toolbar instanceof LinearLayout)) return;
+        LinearLayout bar = (LinearLayout) toolbar;
+        if (phoneToolbarRow == null) {
+            phoneToolbarRow = new LinearLayout(this);
+            phoneToolbarRow.setOrientation(LinearLayout.HORIZONTAL);
+            phoneToolbarRow.setGravity(android.view.Gravity.CENTER_VERTICAL | android.view.Gravity.RIGHT);
+            phoneToolbarScroll = new android.widget.HorizontalScrollView(this);
+            phoneToolbarScroll.setHorizontalScrollBarEnabled(false);
+            phoneToolbarScroll.addView(phoneToolbarRow, new android.widget.HorizontalScrollView.LayoutParams(
+                    android.widget.HorizontalScrollView.LayoutParams.WRAP_CONTENT, android.widget.HorizontalScrollView.LayoutParams.WRAP_CONTENT));
+            List<View> buttons = new ArrayList<View>();
+            for (int i = 0; i < bar.getChildCount(); i++) {
+                View child = bar.getChildAt(i);
+                if (child instanceof Button) buttons.add(child);
+            }
+            for (View button : buttons) {
+                bar.removeView(button);
+                phoneToolbarRow.addView(button);
+            }
+            bar.addView(phoneToolbarScroll, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        }
+        ViewGroup parent = (ViewGroup) bar.getParent();
+        if (portrait) {
+            if (phoneToolbarScroll.getParent() == bar) {
+                bar.removeView(phoneToolbarScroll);
+                int at = parent.indexOfChild(bar);
+                parent.addView(phoneToolbarScroll, at + 1, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+                phoneToolbarRow.setPadding(dp(8), dp(4), dp(8), 0);
+            }
+            phoneToolbarRow.setMinimumWidth(phoneToolbarScroll.getWidth() > 0 ? phoneToolbarScroll.getWidth() : getResources().getDisplayMetrics().widthPixels);
+            setPhoneToolbarCompact(true);
+        } else {
+            if (phoneToolbarScroll.getParent() != bar) {
+                ((ViewGroup) phoneToolbarScroll.getParent()).removeView(phoneToolbarScroll);
+                bar.addView(phoneToolbarScroll, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+                phoneToolbarRow.setPadding(0, 0, 0, 0);
+            }
+            phoneToolbarRow.setMinimumWidth(0);
+            setPhoneToolbarCompact(false);
+        }
+        phoneToolbarScroll.setVisibility(bar.getVisibility());
+    }
+
+    private LinearLayout phoneToolbarRow;
+
+    private void setPhoneToolbarCompact(boolean compact) {
+        if (phoneToolbarRow == null) return;
+        for (int i = 0; i < phoneToolbarRow.getChildCount(); i++) {
+            View child = phoneToolbarRow.getChildAt(i);
+            if (!(child instanceof Button)) continue;
+            Button button = (Button) child;
+            Integer saved = (Integer) button.getTag(R.id.toolbar);
+            if (saved == null) {
+                button.setTag(R.id.toolbar, Integer.valueOf(button.getPaddingLeft()));
+                saved = Integer.valueOf(button.getPaddingLeft());
+            }
+            int pad = compact ? dp(9) : saved.intValue();
+            button.setPadding(pad, button.getPaddingTop(), pad, button.getPaddingBottom());
+            button.setTextSize(compact ? 14 : 15);
+            ViewGroup.MarginLayoutParams mlp = (ViewGroup.MarginLayoutParams) button.getLayoutParams();
+            if (compact && mlp.rightMargin > dp(4)) mlp.rightMargin = dp(4);
+            button.setLayoutParams(mlp);
+        }
+        if (compact) {
+            phoneToolbarScroll.post(new Runnable() {
+                @Override
+                public void run() {
+                    if (phoneToolbarScroll.getWidth() > 0) phoneToolbarRow.setMinimumWidth(phoneToolbarScroll.getWidth());
+                }
+            });
+        }
+    }
+    private android.widget.HorizontalScrollView phoneToolbarScroll;
+
+    @Override
+    public void onConfigurationChanged(android.content.res.Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        if (!phone) return;
+        applyPhoneBrowseLayout();
+    }
+
+    /** Phone only: on a short landscape screen the home tiles can be taller than the screen, so let them scroll. */
+    private void makePhoneHomeScrollable() {
+        View column = home_content();
+        if (column == null || !(column.getParent() instanceof android.widget.FrameLayout)) return;
+        android.widget.FrameLayout frame = (android.widget.FrameLayout) column.getParent();
+        int at = frame.indexOfChild(column);
+        frame.removeView(column);
+        android.widget.ScrollView scroll = new android.widget.ScrollView(this);
+        scroll.setFillViewport(true);
+        scroll.addView(column, new android.widget.ScrollView.LayoutParams(
+                android.widget.ScrollView.LayoutParams.MATCH_PARENT, android.widget.ScrollView.LayoutParams.WRAP_CONTENT));
+        frame.addView(scroll, at, new android.widget.FrameLayout.LayoutParams(
+                android.widget.FrameLayout.LayoutParams.MATCH_PARENT, android.widget.FrameLayout.LayoutParams.MATCH_PARENT));
+    }
+
+    private View home_content() {
+        if (!(home instanceof ViewGroup)) return null;
+        ViewGroup frame = (ViewGroup) home;
+        for (int i = 0; i < frame.getChildCount(); i++) {
+            View child = frame.getChildAt(i);
+            if (child instanceof LinearLayout) return child;
+        }
+        return null;
+    }
+
+    private void setupPhonePickFilter() {
+        if (pickFilter != null) return;
+        pickFilter = new EditText(this);
+        pickFilter.setSingleLine(true);
+        pickFilter.setHint("Type to filter this folder");
+        pickFilter.setTextColor(0xFFF4F7FB);
+        pickFilter.setHintTextColor(0xFF8E98AB);
+        pickFilter.setTextSize(16);
+        pickFilter.setBackgroundResource(R.drawable.field_bg);
+        pickFilter.setPadding(dp(12), dp(6), dp(12), dp(6));
+        pickFilter.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        pickFilter.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE
+                | android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI
+                | android.view.inputmethod.EditorInfo.IME_FLAG_NO_FULLSCREEN);
+        LinearLayout.LayoutParams filterLp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(46));
+        filterLp.bottomMargin = dp(8);
+        pickFilter.setLayoutParams(filterLp);
+        pickFilter.addTextChangedListener(new TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+
+            @Override
+            public void onTextChanged(CharSequence s, int start, int before, int count) {}
+
+            @Override
+            public void afterTextChanged(Editable s) {
+                if (!phone || !pickFiltering) return;
+                String next = s.toString();
+                if (next.equals(pickQuery)) return;
+                pickQuery = next;
+                showPicker();
+            }
+        });
+        pickFilter.setOnEditorActionListener(new TextView.OnEditorActionListener() {
+            @Override
+            public boolean onEditorAction(TextView v, int actionId, KeyEvent event) {
+                hidePickKeys();
+                hidePhoneKeyboard(pickFilter);
+                return true;
+            }
+        });
     }
 
     private final Runnable runSearch = new Runnable() {
@@ -478,6 +913,19 @@ public class MainActivity extends Activity {
             row.setFocusable(true);
             row.setClickable(true);
             row.setTag(path);
+            if (phone) {
+                row.setOnClickListener(new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        if (!path.equals(managedPath)) confirmRemove = false;
+                        managedPath = path;
+                        ((Button) findViewById(R.id.file_pick_delete)).setText("Delete");
+                        for (int i = 0; i < fileList.getChildCount(); i++) {
+                            fileList.getChildAt(i).setActivated(fileList.getChildAt(i) == v);
+                        }
+                    }
+                });
+            }
             row.setOnFocusChangeListener(new View.OnFocusChangeListener() {
                 @Override
                 public void onFocusChange(View v, boolean hasFocus) {
@@ -760,6 +1208,25 @@ public class MainActivity extends Activity {
             return;
         }
         pickFiltering = true;
+        if (phone) {
+            setupPhonePickFilter();
+            if (pickFilter.getParent() == null) {
+                box.removeAllViews();
+                // Above the list, so the keyboard at the bottom never covers the field or the matches.
+                ViewGroup pickBox = (ViewGroup) fileList.getParent().getParent().getParent();
+                int at = pickBox.indexOfChild((View) fileList.getParent().getParent());
+                pickBox.addView(pickFilter, at);
+            }
+            pickFilter.setVisibility(View.VISIBLE);
+            if (!pickQuery.equals(pickFilter.getText().toString())) pickFilter.setText(pickQuery);
+            box.setVisibility(View.VISIBLE);
+            fileStatus.setText(pickQuery.length() == 0 ? "Type to filter this folder." : "Find: " + pickQuery);
+            pickFilter.requestFocus();
+            pickFilter.setSelection(pickFilter.getText().length());
+            InputMethodManager imm = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+            if (imm != null) imm.showSoftInput(pickFilter, InputMethodManager.SHOW_IMPLICIT);
+            return;
+        }
         if (box.getChildCount() == 0) {
             box.addView(pickKeyRow("abcdefghij"));
             box.addView(pickKeyRow("klmnopqrst"));
@@ -793,6 +1260,10 @@ public class MainActivity extends Activity {
         pickFiltering = false;
         View box = findViewById(R.id.file_pick_keys);
         if (box != null) box.setVisibility(View.GONE);
+        if (phone && pickFilter != null) {
+            pickFilter.setVisibility(View.GONE);
+            hidePhoneKeyboard(pickFilter);
+        }
         if (restore && fileList.getChildCount() > 0) chainPicker(fileList.getChildAt(0));
     }
 
@@ -914,6 +1385,7 @@ public class MainActivity extends Activity {
         home.setVisibility(View.VISIBLE);
         split.setVisibility(View.GONE);
         findViewById(R.id.toolbar).setVisibility(View.GONE);
+        if (phone && phoneToolbarScroll != null) phoneToolbarScroll.setVisibility(View.GONE);
         findViewById(R.id.add_playlist).setVisibility(View.GONE);
         ((StarField) findViewById(R.id.stars)).setRunning(true);
         serverTitle.setText("TV Corner");
@@ -936,9 +1408,11 @@ public class MainActivity extends Activity {
         home.setVisibility(View.GONE);
         split.setVisibility(View.VISIBLE);
         findViewById(R.id.toolbar).setVisibility(View.VISIBLE);
+        if (phone && phoneToolbarScroll != null) phoneToolbarScroll.setVisibility(View.VISIBLE);
         findViewById(R.id.add_playlist).setVisibility("live".equals(next) ? View.VISIBLE : View.GONE);
         ((StarField) findViewById(R.id.stars)).setRunning(false);
         groups.removeAllViews();
+        if (phone) applyPhoneBrowseLayout();
         panel.removeAllViews();
         status.setTextColor(0xFF9AA396);
         status.setText(force ? "Refreshing…" : "Loading " + sectionTitle(next) + "…");
@@ -1007,6 +1481,7 @@ public class MainActivity extends Activity {
         home.setVisibility(View.GONE);
         split.setVisibility(View.VISIBLE);
         findViewById(R.id.toolbar).setVisibility(View.VISIBLE);
+        if (phone && phoneToolbarScroll != null) phoneToolbarScroll.setVisibility(View.VISIBLE);
         ((StarField) findViewById(R.id.stars)).setRunning(false);
         groups.removeAllViews();
         panel.removeAllViews();
@@ -1034,7 +1509,7 @@ public class MainActivity extends Activity {
 
     private void renderGroups() {
         groups.removeAllViews();
-        findViewById(R.id.preview).setVisibility(View.VISIBLE);
+        findViewById(R.id.preview).setVisibility(phone ? View.GONE : View.VISIBLE);
         findViewById(R.id.preview_video).setVisibility("live".equals(section) && seriesStep == 0 ? View.VISIBLE : View.GONE);
         final Map<String, List<Channel>> tree = new LinkedHashMap<String, List<Channel>>();
         List<Channel> watching = new ArrayList<Channel>();
@@ -1201,6 +1676,7 @@ public class MainActivity extends Activity {
             status.setText(shown == 0 ? emptyHint() : shown + "  ·  " + actionHint());
         }
         wireFocus();
+        if (phone) applyPhoneBrowseLayout();
         if (restoreFocus) {
             restoreFocus = false;
             focusSaved();
@@ -1446,7 +1922,8 @@ public class MainActivity extends Activity {
         TextView heading = findViewById(R.id.panel_title);
         heading.setText(sectionTitle(section) + "   ·   " + selectedGroup);
         status.setTextColor(0xFF8E98AB);
-        status.setText("Press OK to open this group.");
+        status.setText(phone ? "Tap a group to open it." : "Press OK to open this group.");
+        if (phone) applyPhoneBrowseLayout();
     }
 
     private List<Channel> filter(List<Channel> source) {
@@ -1559,6 +2036,16 @@ public class MainActivity extends Activity {
         star.setMinHeight(dp(36));
         star.setFocusable(false);
         star.setClickable(false);
+        if (phone) {
+            star.setClickable(true);
+            star.setMinWidth(dp(44));
+            star.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    favoriteWork(channel);
+                }
+            });
+        }
         TextView name = new TextView(this);
         name.setText(channel.name);
         name.setTextSize(16);
@@ -1600,6 +2087,10 @@ public class MainActivity extends Activity {
                 if (android.os.SystemClock.uptimeMillis() < skipClickUntil) return;
                 if (channel.id.startsWith("series:")) {
                     openEpisodes(channel);
+                    return;
+                }
+                if (phone && "live".equals(section) && channel.url.length() > 0) {
+                    play(channel);
                     return;
                 }
                 if ("live".equals(section) && channel.url.length() > 0) {
@@ -1725,7 +2216,7 @@ public class MainActivity extends Activity {
     }
 
     private void bindFacts(Channel channel, boolean waiting) {
-        findViewById(R.id.preview).setVisibility(View.VISIBLE);
+        findViewById(R.id.preview).setVisibility(phone ? View.GONE : View.VISIBLE);
         boolean live = channel.id.startsWith("live:");
         boolean hold = live && previewHold && channel == previewChannel;
         findViewById(R.id.preview_video).setVisibility(live && !hold ? View.VISIBLE : View.GONE);
@@ -2048,6 +2539,14 @@ public class MainActivity extends Activity {
     }
 
     private String actionHint() {
+        if (phone) {
+            if (seriesStep == 2) return "Tap to play this episode. Back returns to the seasons.";
+            if (seriesStep == 1) return "Tap to open this season. Back returns to the series.";
+            if ("series".equals(section)) return "Tap to open seasons. Hold or tap ☆ to save.";
+            if ("vod".equals(section)) return "Tap to play. Hold or tap ☆ to save.";
+            if ("live".equals(section)) return "Tap to play. Hold or tap ☆ to save.";
+            return "Tap to open. Hold or tap ☆ to save.";
+        }
         if (seriesStep == 2) return "OK plays this episode. Left or Back returns to the seasons.";
         if (seriesStep == 1) return "OK opens this season. Left or Back returns to the series.";
         if ("series".equals(section)) return "OK opens seasons. Hold OK to save the series.";
@@ -2057,6 +2556,7 @@ public class MainActivity extends Activity {
     }
 
     private String emptyHint() {
+        if (phone && ("Favorites".equals(selectedGroup) || "fav".equals(section))) return "No favorites yet. Hold a title or tap ☆ to save it.";
         if ("Favorites".equals(selectedGroup) || "fav".equals(section)) return "No favorites yet. Hold OK on a title to save it.";
         if (text(search).length() > 0) return "No match.";
         return "Nothing in this group.";
@@ -2223,7 +2723,17 @@ public class MainActivity extends Activity {
 
     @Override
     public void onBackPressed() {
+        if (phone && filePick.getVisibility() == View.VISIBLE && pickFiltering) {
+            hidePickKeys();
+            return;
+        }
         if (pickerBack()) return;
+        if (phone && split.getVisibility() == View.VISIBLE && search.hasFocus()) {
+            flushSearch();
+            hidePhoneKeyboard(search);
+            search.clearFocus();
+            return;
+        }
         if (connect.getVisibility() == View.VISIBLE) {
             if (screenBeforeServer == 2) {
                 connect.setVisibility(View.GONE);
@@ -2232,6 +2742,7 @@ public class MainActivity extends Activity {
                 home.setVisibility(View.GONE);
                 split.setVisibility(View.VISIBLE);
                 findViewById(R.id.toolbar).setVisibility(View.VISIBLE);
+        if (phone && phoneToolbarScroll != null) phoneToolbarScroll.setVisibility(View.VISIBLE);
                 findViewById(R.id.add_playlist).setVisibility("live".equals(section) ? View.VISIBLE : View.GONE);
                 ((StarField) findViewById(R.id.stars)).setRunning(false);
                 focusGroup(selectedGroup);
@@ -2262,6 +2773,12 @@ public class MainActivity extends Activity {
             return;
         }
         if (backOneLevel()) return;
+        if (phone && phonePortrait() && split.getVisibility() == View.VISIBLE && seriesStep == 0
+                && panelOpen && text(search).length() == 0) {
+            panelOpen = false;
+            closePanel();
+            return;
+        }
         if (panelOpen && seriesStep == 0 && focus != null && isInside(panel, focus)) {
             panelOpen = false;
             closePanel();
