@@ -76,15 +76,51 @@ public final class History {
             row.put("url", Catalog.hide(Store.load(context), channel.url));
             row.put("icon", channel.icon);
             row.put("number", channel.number);
+            row.put("series", channel.series == null ? "" : channel.series);
             row.put("position", Math.max(0, positionMs));
             next.put(row);
             JSONArray old = read(context);
             for (int i = 0; i < old.length() && next.length() < LIMIT; i++) {
                 JSONObject item = old.optJSONObject(i);
                 if (item == null || channel.id.equals(item.optString("id"))) continue;
+                // One entry per series: a newer episode replaces the older one.
+                String series = channel.series == null ? "" : channel.series;
+                if (series.length() > 0 && series.equals(item.optString("series", ""))) continue;
                 next.put(item);
             }
             context.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit().putString("history", next.toString()).apply();
+        } catch (Exception ignored) {
+        }
+    }
+
+    // Tag older saved episodes with their series and keep only the newest one.
+    public static void collapse(Context context, String seriesId, List<Channel> episodes) {
+        if (seriesId == null || seriesId.length() == 0 || episodes == null || episodes.isEmpty()) return;
+        try {
+            java.util.Set<String> ids = new java.util.HashSet<String>();
+            for (Channel episode : episodes) ids.add(episode.id);
+            JSONArray old = read(context);
+            JSONArray next = new JSONArray();
+            boolean kept = false;
+            boolean changed = false;
+            for (int i = 0; i < old.length(); i++) {
+                JSONObject item = old.optJSONObject(i);
+                if (item == null) continue;
+                boolean mine = ids.contains(item.optString("id")) || seriesId.equals(item.optString("series", ""));
+                if (mine) {
+                    if (kept) {
+                        changed = true;
+                        continue;
+                    }
+                    kept = true;
+                    if (!seriesId.equals(item.optString("series", ""))) {
+                        item.put("series", seriesId);
+                        changed = true;
+                    }
+                }
+                next.put(item);
+            }
+            if (changed) context.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit().putString("history", next.toString()).apply();
         } catch (Exception ignored) {
         }
     }
@@ -101,16 +137,22 @@ public final class History {
     public static List<Channel> list(Context context, String section) {
         List<Channel> out = new ArrayList<Channel>();
         JSONArray rows = read(context);
+        java.util.Set<String> seen = new java.util.HashSet<String>();
         for (int i = 0; i < rows.length(); i++) {
             JSONObject item = rows.optJSONObject(i);
             if (item == null || !section.equals(item.optString("section"))) continue;
-            out.add(new Channel(
+            String key = item.optString("series", "");
+            if (key.length() == 0) key = item.optString("id");
+            if (!seen.add(key) || !seen.add("id:" + item.optString("id"))) continue;
+            Channel row = new Channel(
                     item.optString("id"),
                     item.optString("name"),
                     "Continue watching",
                     Catalog.expose(Store.load(context), item.optString("url")),
                     item.optInt("number"),
-                    item.optString("icon")));
+                    item.optString("icon"));
+            row.series = item.optString("series", "");
+            out.add(row);
         }
         return out;
     }

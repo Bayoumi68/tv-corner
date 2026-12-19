@@ -1662,6 +1662,7 @@ public class MainActivity extends Activity {
         if (seriesStep == 1) {
             renderSeasons();
             shown = panel.getChildCount();
+            if (shown > 0 && "continue".equals(panel.getChildAt(0).getTag())) shown--;
         } else if (seriesStep == 2) {
             List<Channel> list = new ArrayList<Channel>();
             if (episodes != null) {
@@ -1997,6 +1998,34 @@ public class MainActivity extends Activity {
         }
         status.setTextColor(0xFF8E98AB);
         if (episodes == null || episodes.isEmpty()) status.setText("");
+        final Channel resume = text(search).length() > 0 ? null : resumeEpisode();
+        if (resume != null) {
+            int at = History.position(this, resume.id);
+            String when = at > 0 ? "    ·    from " + clockText(at) : "";
+            String season = resume.group.startsWith("Season ") ? "S" + resume.group.substring(7) + " " : "";
+            TextView item = rowLabel("▶  Continue    " + season + resume.name + when, false);
+            item.setTag("continue");
+            item.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    dismissSearchInput();
+                    focusByPlace.put(placeKey(), "continue");
+                    play(resume);
+                }
+            });
+            item.setOnFocusChangeListener(new View.OnFocusChangeListener() {
+                @Override
+                public void onFocusChange(View v, boolean hasFocus) {
+                    if (hasFocus) {
+                        focusId = "continue";
+                        focusByPlace.put(placeKey(), focusId);
+                        if (openSeries != null) showFacts(openSeries);
+                    }
+                }
+            });
+            panel.addView(item);
+            if (focusId == null || focusId.length() == 0) focusId = "continue";
+        }
         for (final String season : seasons.keySet()) {
             if (text(search).length() > 0 && !Organize.matches(season, Organize.fold(text(search)))) continue;
             TextView item = rowLabel(season + "    " + seasons.get(season), false);
@@ -2030,6 +2059,25 @@ public class MainActivity extends Activity {
             });
             panel.addView(item);
         }
+    }
+
+    // The newest episode of the open series in Continue watching, if any.
+    private Channel resumeEpisode() {
+        if (episodes == null || episodes.isEmpty()) return null;
+        for (Channel seen : History.list(this, "series")) {
+            for (Channel episode : episodes) {
+                if (episode.id.equals(seen.id)) return episode;
+            }
+        }
+        return null;
+    }
+
+    private static String clockText(int ms) {
+        int total = Math.max(0, ms / 1000);
+        int h = total / 3600;
+        int m = (total % 3600) / 60;
+        int sec = total % 60;
+        return h > 0 ? String.format(java.util.Locale.US, "%d:%02d:%02d", h, m, sec) : String.format(java.util.Locale.US, "%d:%02d", m, sec);
     }
 
     private void renderPanel(List<Channel> source) {
@@ -2312,7 +2360,44 @@ public class MainActivity extends Activity {
         });
     }
 
-    private void play(Channel channel) {
+    private void play(final Channel channel) {
+        // An episode opened from Continue watching or Favorites: load its own
+        // series so next/previous walk that series, not the list it came from.
+        if (channel.id.startsWith("episode:") && !contains(episodes, channel.id)
+                && channel.series != null && channel.series.length() > 0) {
+            final String seriesId = channel.series.startsWith("series:") ? channel.series.substring("series:".length()) : channel.series;
+            final Store snapshot = store;
+            status.setText("Loading episodes…");
+            new Thread(new Runnable() {
+                @Override
+                public void run() {
+                    List<Channel> found = null;
+                    try {
+                        found = Catalog.seriesEpisodes(snapshot, seriesId);
+                    } catch (Exception ignored) {
+                    }
+                    final List<Channel> list = found;
+                    runOnUiThread(new Runnable() {
+                        @Override
+                        public void run() {
+                            status.setText("");
+                            launch(channel, contains(list, channel.id) ? list : null);
+                        }
+                    });
+                }
+            }).start();
+            return;
+        }
+        launch(channel, null);
+    }
+
+    private static boolean contains(List<Channel> list, String id) {
+        if (list == null) return false;
+        for (Channel item : list) if (item.id.equals(id)) return true;
+        return false;
+    }
+
+    private void launch(Channel channel, List<Channel> seriesEpisodes) {
         String url = Net.cleanUrl(channel.url);
         if (url == null) {
             toast("This TV cannot open that link");
@@ -2330,13 +2415,16 @@ public class MainActivity extends Activity {
         intent.putExtra("id", channel.id);
         intent.putExtra("section", sec);
         intent.putExtra("icon", channel.icon);
+        String seriesOf = channel.series == null ? "" : channel.series;
+        if (channel.id.startsWith("episode:") && contains(episodes, channel.id) && openSeries != null) seriesOf = openSeries.id;
+        if (channel.id.startsWith("episode:")) intent.putExtra("series", seriesOf);
         intent.putExtra("position", playlist || "live".equals(sec) ? 0 : position);
         ArrayList<String> ids = new ArrayList<String>();
         ArrayList<String> names = new ArrayList<String>();
         ArrayList<String> urls = new ArrayList<String>();
         ArrayList<String> icons = new ArrayList<String>();
         int at = 0;
-        List<Channel> queue = queueFor(channel);
+        List<Channel> queue = seriesEpisodes != null ? new ArrayList<Channel>(seriesEpisodes) : queueFor(channel);
         if (channel.id.startsWith("extra:") || channel.id.startsWith("m3u:")) {
             queue = new ArrayList<Channel>();
             queue.add(channel);
@@ -2366,13 +2454,41 @@ public class MainActivity extends Activity {
         }
     }
 
+    // The title's own category in its own section (Movies, Live TV, Series),
+    // never Favorites or Continue watching.
+    private List<Channel> ownGroup(Channel channel) {
+        Channel original = null;
+        for (Channel item : channels) {
+            if (item.id.equals(channel.id)) {
+                original = item;
+                break;
+            }
+        }
+        List<Channel> out = new ArrayList<Channel>();
+        if (original == null) return out;
+        String kind = kindOf(original.id);
+        for (Channel item : channels) {
+            if (item.group.equals(original.group) && kindOf(item.id).equals(kind)) out.add(item);
+        }
+        return out;
+    }
+
+    private static String kindOf(String id) {
+        int colon = id.indexOf(':');
+        return colon < 0 ? "" : id.substring(0, colon);
+    }
+
     private List<Channel> queueFor(Channel channel) {
         List<Channel> queue = new ArrayList<Channel>();
-        if (channel.id.startsWith("episode:") && episodes != null) {
-            queue.addAll(episodes);
+        if (channel.id.startsWith("episode:")) {
+            if (contains(episodes, channel.id)) queue.addAll(episodes);
+            else queue.add(channel);
             return queue;
         }
         List<Channel> group = currentTree.get(selectedGroup);
+        boolean special = "Continue watching".equals(selectedGroup) || "Favorites".equals(selectedGroup) || "fav".equals(section)
+                || text(search).length() > 0;
+        if (special || !contains(group, channel.id)) group = ownGroup(channel);
         if (group == null || group.isEmpty()) {
             queue.add(channel);
             return queue;
@@ -2510,6 +2626,7 @@ public class MainActivity extends Activity {
                         @Override
                         public void run() {
                             if (token != seriesToken) return;
+                            History.collapse(MainActivity.this, series.id, found);
                             episodes = found;
                             openSeries = series;
                             seriesStep = 1;

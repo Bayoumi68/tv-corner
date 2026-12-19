@@ -898,7 +898,12 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback {
         }
         String url = playingUrl;
         if (url.length() == 0 && getIntent().getStringExtra("url") != null) url = getIntent().getStringExtra("url");
-        History.watched(this, sectionKey, new Channel(channelId, channelName, "", url, 0, icon), position, duration, watchedMs);
+        Channel item = new Channel(channelId, channelName, "", url, 0, icon);
+        if (channelId.startsWith("episode:")) {
+            String series = getIntent().getStringExtra("series");
+            item.series = series == null ? "" : series;
+        }
+        History.watched(this, sectionKey, item, position, duration, watchedMs);
     }
 
     private void markPlaying() {

@@ -14,6 +14,7 @@ public class Channel {
     public String date = "";
     public String rating = "";
     public boolean factsLoaded;
+    public String series = "";
 
     public Channel(String id, String name, String group, String url, int number) {
         this(id, name, group, url, number, "");
