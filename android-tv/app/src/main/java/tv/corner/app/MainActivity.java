@@ -2363,9 +2363,12 @@ public class MainActivity extends Activity {
     private void play(final Channel channel) {
         // An episode opened from Continue watching or Favorites: load its own
         // series so next/previous walk that series, not the list it came from.
-        if (channel.id.startsWith("episode:") && !contains(episodes, channel.id)
-                && channel.series != null && channel.series.length() > 0) {
-            final String seriesId = channel.series.startsWith("series:") ? channel.series.substring("series:".length()) : channel.series;
+        boolean insideSeries = seriesStep > 0 && openSeries != null && contains(episodes, channel.id);
+        String seriesKey = channel.series == null ? "" : channel.series;
+        if (seriesKey.length() == 0 && channel.id.startsWith("episode:")) seriesKey = History.seriesOf(this, channel.id);
+        if (channel.id.startsWith("episode:") && !insideSeries && seriesKey.length() > 0) {
+            channel.series = seriesKey;
+            final String seriesId = seriesKey.startsWith("series:") ? seriesKey.substring("series:".length()) : seriesKey;
             final Store snapshot = store;
             status.setText("Loading episodes…");
             new Thread(new Runnable() {
@@ -2416,7 +2419,7 @@ public class MainActivity extends Activity {
         intent.putExtra("section", sec);
         intent.putExtra("icon", channel.icon);
         String seriesOf = channel.series == null ? "" : channel.series;
-        if (channel.id.startsWith("episode:") && contains(episodes, channel.id) && openSeries != null) seriesOf = openSeries.id;
+        if (channel.id.startsWith("episode:") && seriesStep > 0 && contains(episodes, channel.id) && openSeries != null) seriesOf = openSeries.id;
         if (channel.id.startsWith("episode:")) intent.putExtra("series", seriesOf);
         intent.putExtra("position", playlist || "live".equals(sec) ? 0 : position);
         ArrayList<String> ids = new ArrayList<String>();

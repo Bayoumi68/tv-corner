@@ -73,6 +73,32 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback {
             }
         }
     };
+    private int stalls;
+    // Buffering that never ends: reopen the stream where it stopped instead of hanging.
+    private final Runnable stall = new Runnable() {
+        @Override
+        public void run() {
+            if (player == null || isFinishing()) return;
+            if (stalls >= 3) {
+                message.setText("The connection is too slow. Use Restart to try again.");
+                message.setVisibility(View.VISIBLE);
+                return;
+            }
+            stalls += 1;
+            if (!channelId.startsWith("live:")) {
+                try {
+                    int at = player.getCurrentPosition();
+                    if (at > 0) resumeAt = at;
+                } catch (Exception ignored) {
+                }
+            }
+            reconnects = Math.max(reconnects, 1);
+            message.setText("Reconnecting…");
+            message.setVisibility(View.VISIBLE);
+            if (index > 0) index -= 1;
+            openNext();
+        }
+    };
     private final Runnable hideBar = new Runnable() {
         @Override
         public void run() {
@@ -462,6 +488,7 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback {
         index = 0;
         began = false;
         reconnects = 0;
+        stalls = 0;
         String primary = url;
         String fallback = null;
         if (url.contains("/live/") && url.endsWith(".m3u8")) {
@@ -476,6 +503,7 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback {
 
     private void openNext() {
         handler.removeCallbacks(giveUp);
+        handler.removeCallbacks(stall);
         releasePlayer();
         ready = false;
         paused = false;
@@ -556,8 +584,11 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback {
                     began = true;
                     message.setText("Buffering…");
                     message.setVisibility(View.VISIBLE);
+                    handler.removeCallbacks(stall);
+                    handler.postDelayed(stall, 20000);
                 } else if (what == MediaPlayer.MEDIA_INFO_BUFFERING_END) {
                     began = true;
+                    handler.removeCallbacks(stall);
                     if (ready) message.setVisibility(View.GONE);
                 }
                 return false;
@@ -880,6 +911,7 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback {
         handler.removeCallbacks(hideBar);
         handler.removeCallbacks(clock);
         handler.removeCallbacks(nextTick);
+        handler.removeCallbacks(stall);
         releasePlayer();
         super.onDestroy();
     }
@@ -1037,19 +1069,29 @@ public class PlayerActivity extends Activity implements SurfaceHolder.Callback {
     }
 
     private void releasePlayer() {
-        MediaPlayer old = player;
+        handler.removeCallbacks(stall);
+        final MediaPlayer old = player;
         player = null;
         if (old == null) return;
         try {
             old.setOnPreparedListener(null);
             old.setOnErrorListener(null);
             old.setOnCompletionListener(null);
+            old.setOnInfoListener(null);
+            old.setOnVideoSizeChangedListener(null);
             old.setDisplay(null);
         } catch (Exception ignored) {
         }
-        try {
-            old.release();
-        } catch (Exception ignored) {
-        }
+        // Releasing a player stuck on a slow stream can block for a long time,
+        // so do it off the main thread to keep the remote responsive.
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    old.release();
+                } catch (Exception ignored) {
+                }
+            }
+        }).start();
     }
 }

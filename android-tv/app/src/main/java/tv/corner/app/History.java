@@ -134,6 +134,16 @@ public final class History {
         return 0;
     }
 
+    // The series a saved episode belongs to, read fresh from storage.
+    public static String seriesOf(Context context, String id) {
+        JSONArray rows = read(context);
+        for (int i = 0; i < rows.length(); i++) {
+            JSONObject item = rows.optJSONObject(i);
+            if (item != null && id.equals(item.optString("id"))) return item.optString("series", "");
+        }
+        return "";
+    }
+
     public static List<Channel> list(Context context, String section) {
         List<Channel> out = new ArrayList<Channel>();
         JSONArray rows = read(context);
